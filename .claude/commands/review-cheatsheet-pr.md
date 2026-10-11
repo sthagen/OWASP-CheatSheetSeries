@@ -55,6 +55,8 @@ Then read the **full current content** of each changed `cheatsheets/*.md` (and `
 - **Single-topic focus:** is this one coherent change, or unrelated edits bundled together?
 - **CI status (PR mode):** use platform-native check/status tools if available; otherwise `gh pr checks <N>` — note failing markdownlint/textlint/link-check/scope/citation checks (don't re-do their mechanical work; build on it).
 
+When the maintainer has authorized merging or closing, also run `npm run check-pr-approvals -- <PR> --repo OWASP/CheatSheetSeries` after the final push or PR description edit. Approval holds on old commits and duplicate runs can expire as failures even when current checks pass. Resolve them using [the maintainer procedure](../../CONTRIBUTING.md#before-merging-or-closing-a-pull-request), then verify current CI. Approval of unreviewed code and deletion of failure history are not cleanup methods.
+
 ## Step 3 — Evaluate the five review dimensions
 
 Preferred path when the runtime supports independent reviewer agents: launch all five reviewers in parallel. Pass each one, inline in its prompt: the PR title and body (intent), the unified diff, the full current content of each changed cheat sheet, and the file paths so they can read more if needed.
@@ -67,12 +69,15 @@ Fallback path when the runtime does **not** support independent agents: review t
 4. `cheatsheet-duplication-checker` — does this repeat existing content or belong in a different sheet?
 5. `cheatsheet-language-reviewer` — US English, grammar, clarity, structure conventions.
 
+For sources and structure, check that every cheat sheet ends with the exact heading `## References`, usually listing 2–3 key authoritative primary sources, such as standards bodies, government publications, or official technical specifications/documentation. Exclude blogs, marketing pages, and generic resource lists from that section. Additional authoritative inline citations are welcome, and the final list may repeat key sources cited inline. Keep links selective without treating 2–3 as a hard cap or removing necessary claim support.
+
 ## Step 4 — Consolidate
 
 Synthesize the five reports plus your pre-checks into one decision. Do not just concatenate — **deduplicate** (if multiple reviewers flag the same issue, e.g. a vague sentence flagged by both language and practicality, report it once with both angles), resolve overlaps, rank by severity, and weigh:
 
 - **Not mergeable if:** any security BLOCKER, a claim that is wrong or outside the topic's threat model (even when cited), any broken/unsupported/fabricated link, substantial duplication, missing AI disclosure, or a scope violation.
 - A failing `citation-check` is **not** by itself a blocker: it is a floor maintainers can override for otherwise-sound content. Judge on overall soundness, and conversely don't pass well-cited content that is wrong.
+- **Keep cheat sheets conceptual:** request a shorter revision when a contribution becomes a code-heavy tutorial, complete application, or deployment pipeline the project would need to maintain. Ask for security decisions, control limitations, and authoritative upstream implementation links. Allow only essential, minimal, accurate syntax examples, including for language-specific and hardening topics. Examples must not imply production readiness or guaranteed safety; project review does not replace application-specific security review and testing. Passing CI or successful execution does not resolve this scope problem.
 - Map to a verdict:
   - **MERGE** — sound, sourced, in-scope, useful; at most trivial nits.
   - **REQUEST_CHANGES** — fixable issues; list exactly what the author must change.

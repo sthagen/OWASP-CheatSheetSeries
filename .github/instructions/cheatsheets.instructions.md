@@ -23,22 +23,26 @@ does not help a developer decide or do something, it does not belong.
   cargo-cult adoption.
 - Say when guidance does not apply. Preconditions and exceptions are part of
   the advice, not a caveat to be trimmed.
+- Lead with security concepts, architectural patterns, and decisions. Avoid
+  code-heavy tutorials, complete applications, and deployment pipelines that
+  the project would need to maintain. Link to authoritative upstream
+  implementation documentation instead.
 
 ## Structure and formatting
 
 - File naming: `Topic_Name_Cheat_Sheet.md` in `cheatsheets/`.
 - One `#` H1 matching the sheet title; sections use `##` and below, without
   skipping levels.
-- Code examples must be short and clearly illustrative rather than
-  production-ready; pseudocode or a single common language is preferred over
-  the same example in several languages. An insecure pattern must be labeled as
-  such. Tag code fences with a language where practical — `MD040` is disabled in
-  this repository, so an untagged fence is not a defect.
-- Short and illustrative is not licence for an example that cannot work. If you
-  present a pipeline, a workflow or a command sequence as something a reader can
-  adopt, it has to run as written: every tool installed, every step's inputs
-  present, and identity strings, flags and paths the real ones. Checking an
-  example against the documentation is not the same as running it.
+- Include code or configuration only when essential to explain a security
+  control, using the smallest accurate example. Prefer pseudocode or a single
+  common language over repeating an example in several languages. Label an
+  insecure pattern as such. Tag code fences with a language where practical —
+  `MD040` is disabled in this repository, so an untagged fence is not a defect.
+- State relevant assumptions and limitations. Examples must be clearly
+  illustrative, never presented as production-ready or guaranteed safe. Project
+  review does not replace application-specific security review and testing.
+  Illustrative status does not excuse incorrect or insecure guidance; checking
+  documentation is not the same as executing an example.
 - Markdown must pass `markdownlint` as configured in the repository, and
   `textlint` where it runs. Note that `lint-terminology` covers `cheatsheets/`
   only, so a file under `cheatsheets_draft/` gets no automated US English or
@@ -59,6 +63,13 @@ does not help a developer decide or do something, it does not belong.
 
 ## Links and citations
 
+- End every cheat sheet with the exact heading `## References`, usually listing
+  2–3 key authoritative primary sources, such as standards bodies, government
+  publications, or official technical specifications/documentation. Exclude
+  blogs, marketing pages, and generic resource lists from this section.
+- Additional authoritative inline citations are welcome; the final list may
+  repeat key sources cited inline. Keep links selective without removing
+  necessary claim support to meet the 2–3 reference target.
 - Every external link must resolve and must actually support the specific claim
   it is attached to. Prefer primary sources: standards bodies, RFCs, vendor
   security documentation, peer-reviewed work, OWASP projects.
@@ -113,12 +124,12 @@ does not help a developer decide or do something, it does not belong.
 These are deliberate project decisions. Raising them wastes a volunteer's time:
 
 - **No table of contents.** It is generated for the published site.
-- **No `## References` section.** Inline citations and a References section are
-  both accepted; about half the series has no References section.
-- **Code-dense sheets.** Language-specific, injection and payload,
-  parameterization, and hardening sheets are expected to be heavy on code. The
-  "architecture over code" guidance targets gratuitous boilerplate in
-  architectural topics, not these.
+- **Sources repeated in References.** The required final `## References`
+  section may repeat key sources cited inline; it is not a list of extra reading.
+- **Essential syntax examples.** Language-specific, injection,
+  parameterization, and hardening topics may need short, accurate examples to
+  explain a control. This is not a blanket exception for code-heavy content or
+  complete implementations.
 - **Cross-links between related sheets.** Coordinated families (XSS, injection,
   authorization) cross-link by design.
 - **Sentences without a citation** that state well-established common practice.
@@ -129,10 +140,12 @@ Do not re-derive what CI already reported. `markdownlint`, `textlint` (which
 covers `cheatsheets/` only) and the link check have run; build on their results
 rather than repeating them.
 
-Verify security correctness first. Then take the link question the checkers
-cannot answer: whether a source actually supports the claim it is attached to,
-and whether it is the canonical source for it. Fetch a link yourself only where
-CI did not look, meaning anything under `cheatsheets_draft/`, anything outside
-`cheatsheets/`, and any domain on the link checker's ignore list. Then
-duplication against existing sheets, then language. Report language issues as
-nits unless they change the meaning of the advice.
+Verify security correctness first. Fetch and read every new or changed source
+to confirm claim support and authority, including sources whose links CI reports
+as healthy or cached. HTTP success establishes reachability only. Manually verify
+reachability for links listed as unverified. Then check duplication against
+existing sheets and language. Report language issues as nits unless they change
+the meaning of the advice.
+
+
+When authorized to merge or close, also run `npm run check-pr-approvals -- <PR> --repo OWASP/CheatSheetSeries` after the final push or description edit. Follow the maintainer procedure in `CONTRIBUTING.md` to resolve approval holds on old and current revisions before proceeding; final-commit CI is a separate check. Review code before approval, cancel obsolete runs once queued, and preserve approval protections and historical failures.

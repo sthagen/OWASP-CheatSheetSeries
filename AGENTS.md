@@ -24,10 +24,11 @@ Anti-fabrication (always):
 How much to cite (calibrated to what actually gets merged):
 
 - **Every new `## H2` section must contain at least one inline citation** `[text](https://...)` — this is the CI floor (`citation-check`). Beyond that, any **novel, surprising, parameter-specific, or contestable** claim needs its own source. Well-established common practice does not need a citation on every sentence.
-- Sources may be **inline** _or_ collected in a `## References` section — both are accepted (about half the series has no References section).
+- **Every cheat sheet must end with a `## References` section**, using that exact heading. Usually list **2–3 key authoritative primary sources**, such as standards bodies, government publications, or official technical specifications/documentation. Do not use blogs, marketing pages, or generic resource lists in this section.
 - Internal cross-links to other cheat sheets are encouraged (see rule 4) but do **not** satisfy the CI citation gate, which only counts `https://` links.
 - Cite **authoritative** sources: RFCs, NIST, OWASP, official vendor/project documentation, MDN, reputable tool docs and canonical source repositories (e.g. GitHub), or peer-reviewed research. Prefer the most authoritative source available and avoid SEO/marketing content farms — but a solid project doc, MDN page, or canonical repo is a valid citation (these are in fact the most-cited sources across the series).
 - The citation gate is a **floor, not a ceiling**: maintainers merge on overall soundness and may accept content that trips the gate, or reject well-cited content that is wrong.
+- Additional authoritative inline citations are welcome where they support specific claims; the final References section may repeat key sources cited inline. Keep links selective. The 2–3 reference target is not a reason to remove necessary claim support; if citations become extensive, narrow or split the cheat sheet.
 
 ### 2. Claims must be correct and within the security threat model
 
@@ -50,11 +51,13 @@ Citations are necessary, not sufficient — the most detailed rejections in this
 - Coordinated multi-sheet families (e.g. the XSS, injection, and authorization sheets) are **intentional** and cross-link in a hub-and-spoke pattern — that is correct, not duplication. What's prohibited is reproducing another sheet's guidance instead of linking it.
 - Confirm the content belongs in the cheat sheet you are editing. If it is really a different topic, it belongs in a different (or new) cheat sheet.
 
-### 5. Architecture over code — for general topics
+### 5. Keep cheat sheets conceptual
 
-- For general topics, prefer architectural patterns, design principles, and security decisions over language-specific code. Code rots, and out-of-context snippets are often insecure.
-- **Carve-out:** language-specific, injection/payload, parameterization, and hardening sheets are _expected_ to be code-dense — that is correct for them (~40% of the corpus is code-heavy by design). This rule targets gratuitous boilerplate in architectural topics, not legitimately code-heavy sheets.
-- When code is illustrative, keep it short (not production-ready) and language-tag fences where practical.
+- Lead with security concepts, architectural patterns, design decisions, and control limitations. Explain what developers should do and why. Avoid code-heavy tutorials.
+- Do not add complete applications, deployment pipelines, or reusable implementations that the project would need to maintain. Link to authoritative upstream implementation documentation instead.
+- Include code or configuration only when essential to explain a specific security control, using the smallest accurate example. Language-specific, injection, parameterization, and hardening topics may need syntax examples; they are not blanket exceptions to this rule.
+- Keep examples clearly illustrative, state relevant assumptions and limitations, and language-tag fences where practical. Never present examples as production-ready or guaranteed safe, or imply that project review replaces application-specific security review and testing. Illustrative status does not excuse incorrect or insecure guidance.
+- When reviewing code-heavy contributions, request a shorter conceptual revision with upstream implementation links. Successful execution or passing CI does not justify making a cheat sheet responsible for maintaining a complete implementation.
 
 ### 6. No slop
 
@@ -65,13 +68,18 @@ Citations are necessary, not sufficient — the most detailed rejections in this
 
 - Any PR whose content was generated or materially assisted by AI **must** disclose it in the PR description (the template's AI Tool Usage section): tool name (Claude, Copilot, Cursor, Codex, …), version if known, and the prompt used. This applies to **all** AI tools, not just one. Failure to disclose can get the contribution deleted.
 
+### 8. Cheatsheet Size
+
+- Cheatsheets are meant to be **concise cheats** on a topic, not complete or comprehensive resources.
+- If a cheatsheet is getting too large, the cheatsheet is possibly getting bulky and may need to split it up into several smaller cheatsheets, or be reduced in size.
+
 ---
 
 ## Format & style (partly enforced by CI)
 
 - US English. Spell-check. Keep language simple for non-native readers. Define non-obvious acronyms on first use (not "HTTP"/"URL").
 - Markdown only — avoid raw HTML (only `details`/`summary` allowed). Lists use `-`. Bold uses `**`. Quotes use `>`.
-- **Structure (typical shape, not a hard contract):** H1 = cheat sheet name → `## Introduction` (open this way — ~82% of sheets do) → main H2 sections → an optional `## References`. Typically 3–6 H2 sections, but more is fine for broad topics. Sourcing can be a `## References` section or inline — both accepted. Blank line after every heading (markdownlint-enforced). The TOC is auto-generated — do not add one.
+- **Structure (typical shape; References is required):** H1 = cheat sheet name → `## Introduction` → main H2 sections → final `## References`. Typically 3–6 H2 sections, but more is fine for broad topics. Use the exact final heading `References`, not "Other Links" or "Further Reading". Blank line after every heading (markdownlint-enforced). The TOC is auto-generated — do not add one.
 - Filenames: letters/numbers/hyphens/underscores only, ending `_Cheat_Sheet.md`. New sheets start from [`templates/New_CheatSheet.md`](templates/New_CheatSheet.md).
 - Assets go in `assets/`, images in PNG, referenced as `![alt](../assets/NAME.png)`.
 - Links are inline with a descriptive label: `[Description](https://example.org)`. Always HTTPS where possible.
@@ -83,7 +91,7 @@ CI runs these on every PR; run them locally first so you don't ship obvious fail
 ```bash
 npm run lint-markdown      # markdownlint
 npm run lint-terminology   # textlint (US English / terminology)
-npm run link-check         # detects dead links
+npm run link-check -- --base origin/master   # links your branch adds or breaks
 ```
 
 CI also enforces: **PR scope** (`pr-scope-check`), **citation density** (`citation-check`: every new H2 must contain at least one inline `[text](https://...)` citation), and the link check above. These catch mechanical problems — they do **not** judge whether a source actually supports its claim, whether advice is correct and in-scope, or whether content is duplicated. That judgment is on you and the maintainers.
@@ -101,3 +109,7 @@ This repo ships an aggressive, multi-dimensional review workflow that is written
 It evaluates security, developer practicality, links/source quality, duplication & placement, and language, then returns a single verdict — **MERGE / REQUEST_CHANGES / CLOSE** — with evidence. When the runtime supports independent reviewers it can fan them out in parallel; otherwise it falls back to a single-agent review of the same dimensions. See [`.claude/commands/review-cheatsheet-pr.md`](.claude/commands/review-cheatsheet-pr.md). Use it to triage the backlog and fact-check sources at scale.
 
 The same review contract is mirrored for GitHub-native tooling in [`.github/skills/code-review/SKILL.md`](.github/skills/code-review/SKILL.md), which Copilot code review picks up, with the authoring conventions in [`.github/instructions/cheatsheets.instructions.md`](.github/instructions/cheatsheets.instructions.md). Keep them in step: a rule that changes in one belongs in the others.
+
+### Workflow approvals before merge or close
+
+When authorized to merge or close a PR, first run `npm run check-pr-approvals -- <PR> --repo OWASP/CheatSheetSeries` after the last push or description edit. Resolve every approval hold across its history, including old commits and duplicate runs, and verify the final commit's CI separately. Follow [the maintainer procedure](CONTRIBUTING.md#before-merging-or-closing-a-pull-request): review before approval, cancel obsolete runs after they queue, and confirm terminal status. Never auto-approve unreviewed code, weaken fork approval settings, or delete failure history to clear this audit.
