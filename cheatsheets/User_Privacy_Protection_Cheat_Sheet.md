@@ -18,7 +18,7 @@ For detailed guides about strong cryptography and best practices, read the follo
 2. [Authentication Cheat Sheet](Authentication_Cheat_Sheet.md).
 3. [Transport Layer Security Cheat Sheet](Transport_Layer_Security_Cheat_Sheet.md).
 4. [Guide to Cryptography](https://wiki.owasp.org/index.php/Guide_to_Cryptography).
-5. [Testing for TLS/SSL](https://owasp.org/www-project-web-security-testing-guide/stable/4-Web_Application_Security_Testing/09-Testing_for_Weak_Cryptography/01-Testing_for_Weak_SSL_TLS_Ciphers_Insufficient_Transport_Layer_Protection.html).
+5. [Testing for TLS/SSL](https://wstg.owasp.org/v4.2/4-Web_Application_Security_Testing/09-Testing_for_Weak_Cryptography/01-Testing_for_Weak_Transport_Layer_Security/).
 
 ### Support HTTP Strict Transport Security
 
@@ -36,19 +36,11 @@ For more details regarding HSTS, please visit:
 
 ### Digital Certificate Pinning
 
-Certificate Pinning is the practice of hardcoding or storing a predefined set of information (usually hashes) for digital certificates/public keys in the user agent (be it web browser, mobile app or browser plugin) such that only the predefined certificates/public keys are used for secure communication, and all others will fail, even if the user trusted (implicitly or explicitly) the other certificates/public keys.
+Certificate pinning limits which certificates or public keys a client accepts for a host. It can protect against a misissued certificate, but a certificate or key rotation can cause an outage if clients still expect the old pin. Only consider pinning in rare cases for native mobile apps where you control both the app and server and can update the pins securely. See the [Pinning Cheat Sheet](Pinning_Cheat_Sheet.md#when-do-you-perform-pinning) for the full decision criteria.
 
-Some advantages for pinning are:
+Websites can no longer use HTTP Public Key Pinning (HPKP) to set pins in Chrome or Firefox. [Chrome 72 removed HPKP](https://developer.chrome.com/blog/chrome-72-deps-rems), and [Firefox 72 began ignoring HPKP headers](https://developer.mozilla.org/en-US/docs/Mozilla/Firefox/Releases/72#security). Chrome, for example, [enforces its own pins for certain Google sites](https://www.chromium.org/Home/chromium-security/education/tls/).
 
-- In the event of a CA compromise, in which a compromised CA trusted by a user can issue certificates for any domain, allowing evil perpetrators to eavesdrop on users.
-- In environments where users are forced to accept a potentially-malicious root CA, such as corporate environments or national PKI schemes.
-- In applications where the target demographic may not understand certificate warnings, and is likely to just allow any invalid certificate.
-
-For details regarding certificate pinning, please refer to the following:
-
-1. [OWASP Certificate Pinning Cheat Sheet](Pinning_Cheat_Sheet.md).
-2. [Public Key Pinning Extension for HTTP RFC](https://tools.ietf.org/html/rfc7469).
-3. [Securing the SSL channel against man-in-the-middle attacks: Future technologies - HTTP Strict Transport Security and Pinning of Certs, by Tobias Gondrom](https://owasp.org/www-pdf-archive/OWASP_defending-MITMA_APAC2012.pdf).
+For HTTPS deployment guidance, see the [Transport Layer Security Cheat Sheet](Transport_Layer_Security_Cheat_Sheet.md).
 
 ### Panic Modes
 

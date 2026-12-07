@@ -10,255 +10,103 @@ This cheat sheet offers best practices and guidelines to help properly implement
 
 ## 2 General Secrets Management
 
-The following sections address the main concepts relating to secrets management.
+Secrets management spans lifecycle governance, least-privilege access, automated rotation, auditing, and runtime memory protection.
 
 ### 2.1 High Availability
 
-It is vital to select a technology that is robust enough to service traffic reliably:
-
-- Users (e.g., SSH keys, root account passwords). In an incident response scenario, users expect to be provisioned with credentials rapidly, so they can recover services that have gone offline. Having to wait for credentials could impact the responsiveness of the operations team.
-- Applications (e.g., database credentials and API keys). If the service is not performant, it could degrade the availability of dependent applications or increase application startup times.
-
-Such a service could receive a considerable volume of requests within a large organization.
+Secrets management systems sit on the critical path for application availability and operational recovery. Latency or outages in secrets infrastructure degrade dependent services, delay application startup, and impede incident responders' ability to retrieve emergency credentials. Design secrets management architectures with redundancy, clustering, or automated failover calibrated to organizational availability requirements, recovery time objectives (RTO), and recovery point objectives (RPO).
 
 ### 2.2 Centralize and Standardize
 
-Secrets used by your DevOps teams for your applications might be consumed differently than secrets stored by your marketeers or your SRE team. You often find poorly maintained secrets where the needs of secret consumers or producers mismatch. Therefore, you must standardize and centralize the secrets management solution with care. Standardizing and centralizing can mean that you use multiple secret management solutions. For instance: your cloud-native development teams choose to use the solution provided by the cloud provider, while your private cloud uses a third-party solution, and everybody has an account for a selected password manager.
-By making sure that the teams standardize the interaction with these different solutions, they remain maintainable and usable in the event of an incident.
-Even when a company centralizes its secrets management to just one solution, you will often have to secure the primary secret of that secrets management solution in a secondary secrets management solution. For instance, you can use a cloud provider's facilities to store secrets, but that cloud provider's root/management credentials need to be stored somewhere else.
-
-Standardization should include Secrets life cycle management, Authentication, Authorization, and Accounting of the secrets management solution, and life cycle management. Note that it should be immediately apparent to an organization what a secret is used for and where to find it. The more Secrets management solutions you use, the more documentation you need.
+Centralizing secrets storage reduces secret sprawl and enables uniform enforcement of lifecycle, access, and auditing policies. Where multi-cloud or hybrid architectures necessitate multiple specialized stores (such as cloud-native vaults alongside container secrets stores), standardize naming conventions, authentication mechanisms, and access patterns across platforms. Maintain clear documentation of secret ownership and purpose. The primary administrative and root credentials of the secrets management platform itself must be secured in an independent, secondary storage mechanism to prevent single points of administrative compromise.
 
 ### 2.3 Access Control
 
-When users can read and/or update the secret in a secret management system, it means that the secret can now leak through that user and the system they used to touch the secret.
-Therefore, engineers should not have access to all secrets in the secrets management system, and the Least Privilege principle should be applied. The secret management system needs to provide the ability to configure fine-grained access controls on each object and component to accomplish the Least Privilege principle.
+Enforce the principle of least privilege across all secrets infrastructure. Limit human and machine access using fine-grained, path-based access control policies scoped strictly to the specific secrets and operations required for each workload or operational role. Separate administrative roles managing the secrets platform from consumer roles reading credentials. Restrict and audit direct human access to production secrets, preferring automated delivery wherever possible.
 
 ### 2.4 Automate Secrets Management
 
-Manual maintenance not only increases the risk of leakage; it also introduces the risk of human errors while maintaining the secret. Furthermore, it can become wasteful.
-Therefore, it is better to limit or remove the human interaction with the actual secrets. You can restrict human interaction in multiple ways:
+Automating secret provisioning and rotation eliminates error-prone manual interventions and limits human exposure to plaintext credentials:
 
-- **Secrets pipeline:** Having a secrets pipeline that does large parts of the secret management (e.g., creation, rotation, etc.)
-- **Using dynamic secrets:** When an application starts, it could request its database credentials, which, when dynamically generated, will be provided with new credentials for that session. Dynamic secrets should be used where possible to reduce the surface area of credential reuse. Configure a short [lease duration](https://developer.hashicorp.com/vault/docs/concepts/lease) and revoke credentials when they are no longer needed. Restarting the application does not itself revoke stolen credentials; they remain usable until the backing service expires or revokes them.
-- **Automated rotation of static secrets:** Key rotation is a challenging process when implemented manually, and can lead to mistakes. It is therefore better to automate the rotation of keys or at least ensure that the process is sufficiently supported by IT.
-
-Rotating certain keys, such as encryption keys, might trigger full or partial data re-encryption. Different strategies for rotating keys exist:
-
-- Gradual rotation
-- Introducing new keys for Write operations
-- Leaving old keys for Read operations
-- Rapid rotation
-- Scheduled rotation
-- and more...
+- **Automated Delivery Pipelines:** Integrate secrets provisioning into deployment pipelines and runtime orchestrators so secrets are delivered directly to workloads without manual extraction.
+- **Dynamic Secrets:** Where supported by backing services (such as databases or cloud platforms), generate ephemeral credentials dynamically on demand for each workload session. Dynamic secrets significantly reduce the blast radius of credential theft. Configure short [lease durations](https://developer.hashicorp.com/vault/docs/concepts/lease) and explicitly revoke credentials when no longer needed; restarting a client process does not revoke credentials issued by the backing service.
+- **Risk-Based Automated Rotation:** Implement automated rotation for static credentials and cryptographic keys to reduce the window of opportunity for exposed secrets. Rotation frequency should align with credential privilege, exposure surface, provider lease policies, and operational risk rather than an arbitrary calendar schedule. Automated rotation must be triggered immediately upon suspected compromise.
 
 #### 2.4.1 Architectural Patterns for Automated Rotation
 
-To illustrate how to design systems that support automated secret rotation, here are a few architectural patterns:
+Automated rotation patterns depend on whether the target service supports concurrent active credentials:
 
-##### Example 1: Kubernetes with a Sidecar Container
+- **Dual-Credential Phased Rotation:** For services that support concurrent credentials, introduce a new credential, migrate consumers during a bounded overlap period, and revoke the old credential once migration is complete. For cryptographic keys, stop using retired keys for new encryption or signing but retain those needed to decrypt existing data or verify past signatures under restricted access; if a retired encryption key is compromised, re-encrypt retained data using a replacement key, verify the migration, and then destroy the compromised key.
+- **Orchestrated Multi-Step Rotation:** Where a service supports only one active credential per identity, updating it may immediately invalidate the previous credential; prefer overlapping credentials or separate identities where continuity is required. If single-credential rotation is unavoidable, stage a pending credential in the secrets manager using an authorized orchestrator that handles idempotent retries safely, verifies that the rotation request is authorized, and confirms that the pending credential belongs to the intended secret, backing service, and identity before modifying the backing service. Then update the backing service, test authentication, and—only after testing succeeds—promote the tested version in the secrets manager and signal consumers to refresh. If testing fails, do not promote the pending credential; because the old credential may already be invalid, recover through an out-of-band account, break-glass workflow, or supported credential-reset procedure (see [Downtime, Break-glass, Backup and Restore](#29-downtime-break-glass-backup-and-restore)).
 
-In a Kubernetes environment, a common pattern is to use a sidecar container that is responsible for retrieving secrets from a secrets manager and making them available to the main application container. This decouples the application from the specifics of the secrets management solution.
-
-- **Architecture:**
-    - A Pod contains two containers: the main application container and a sidecar container (e.g., HashiCorp Vault Agent, CyberArk Conjur Secrets Provider).
-    - The sidecar container authenticates with the secrets manager (e.g., using a Kubernetes Service Account).
-    - It retrieves the secret and writes it to a shared in-memory volume.
-    - The application container reads the secret from the shared volume.
-    - The sidecar container can periodically refresh the secret, ensuring the application always has a valid, short-lived credential.
-- **Kubernetes Manifest Snippet:**
-
-    ```yaml
-    apiVersion: v1
-    kind: Pod
-    metadata:
-      name: my-app
-    spec:
-      serviceAccountName: my-app-sa
-      containers:
-      - name: my-app-container
-        image: my-app-image
-        volumeMounts:
-        - name: secrets-volume
-          mountPath: "/mnt/secrets"
-          readOnly: true
-      - name: vault-agent-sidecar
-        image: vault:latest
-        args: ["agent", "-config=/etc/vault/vault-agent-config.hcl"]
-        volumeMounts:
-        - name: secrets-volume
-          mountPath: "/mnt/secrets"
-      volumes:
-      - name: secrets-volume
-        emptyDir:
-          medium: "Memory"
-    ```
-
-##### Example 2: Serverless Function for Database Credential Rotation
-
-Cloud-native secret managers often provide built-in support for automated rotation using serverless functions (e.g., AWS Lambda, Azure Functions).
-
-- **Architecture:**
-    - A secret is stored in a cloud secrets manager (e.g., AWS Secrets Manager).
-    - The secrets manager is configured to trigger a rotation Lambda function on a schedule.
-    - The Lambda function has the necessary permissions to update the database password and the secret value in the secrets manager.
-    - The rotation process typically involves multiple steps (create new secret, set new secret, test new secret, finish rotation) to ensure a safe transition.
-
-For AWS, start from the [rotation function templates](https://docs.aws.amazon.com/secretsmanager/latest/userguide/reference_available-rotation-templates.html). Secrets Manager invokes the function [separately for each rotation step](https://docs.aws.amazon.com/secretsmanager/latest/userguide/rotate-secrets_lambda.html); retrieve the pending credential from the secret version identified by `ClientRequestToken`, rather than relying on a local variable from an earlier invocation.
-
-Follow the [rotation function security checks](https://docs.aws.amazon.com/secretsmanager/latest/userguide/rotate-secrets_lambda-functions.html) and [template validation](https://github.com/aws-samples/aws-secrets-manager-rotation-lambdas/blob/master/SecretsManagerRotationTemplate/lambda_function.py): ensure rotation is enabled and the request token identifies a known secret version. Safely return if that version is already `AWSCURRENT`; otherwise, require `AWSPENDING`. Before changing credentials, validate the current credential and confirm that the pending version targets the intended database and user under the chosen rotation strategy. These checks prevent the privileged function from being redirected to another resource. Test the pending credential before promoting its version to `AWSCURRENT`.
-
-These examples demonstrate how you can create architectures that not only manage secrets securely but also automate the rotation process, significantly reducing the risk of compromised credentials.
+Sidecars and local agents (such as Vault Agent or Kubernetes secrets sidecars) act as secret delivery and refresh mechanisms rather than orchestrating rotation at the backing service. Updating a delivered secret file does not automatically update credentials cached in memory by a running application; workloads must reload configuration or coordinate restarts to consume updated credentials (see [Short-Lived Sidecar Containers](#52-short-lived-sidecar-containers)).
 
 ### 2.5 Handling Secrets in Memory
 
-An additional level of security can be achieved by minimizing the time window
-where a secret is in memory and limiting the access to its memory space.
+Protecting secrets in memory minimizes the exposure window during which plaintext credentials reside in process memory. In-memory protections reduce exposure through unauthorized memory inspection, crash dumps, and unencrypted paging or swap files. However, they do not protect against attackers with root, kernel, or hypervisor access, and operating-system process isolation alone does not protect against microarchitectural side-channel attacks from colocated workloads. Hardware-isolated enclaves (see [Confidential Computing and Enclaves](#413-confidential-computing-and-enclaves)) should be considered only when appropriate to the application's threat model, and their trust boundaries, implementation complexity, and residual side-channel risks must be evaluated.
 
-Depending on your application's particular circumstances, this can be difficult
-to implement in a manner that ensures memory security. Because of this potential
-implementation complexity, you are first encouraged to develop a threat model in order to clearly
-surface your implicit assumptions about both your application's deployment environment as well
-as understand the capabilities of your adversaries.
+Implementation approaches depend on the runtime environment:
 
-Often attempting to protect secrets in memory will be considered overkill
-because as you evaluate a threat model, the potential threat
-actors that you consider either do not have the capabilities to carry out such attacks
-or the cost of defense far exceeds the likely impact of a compromise arising from
-exposing secrets in memory. Also, it should be kept in mind while developing an
-appropriate threat model, that if an attacker already has access to the memory of
-the process handling the secret, by that time a security breach may have already
-occurred. Furthermore, it should be recognized that with the advent of attacks like
-[Rowhammer](https://arxiv.org/pdf/2211.07613.pdf), or
-[Meltdown and Spectre](https://meltdownattack.com/), it is important
-to understand that the operating system alone is not sufficient to protect your process
-memory from these types of attacks. This becomes especially important when your
-application is deployed to the cloud. The only foolproof approach to protecting memory
-against these and similar attacks is to fully physically isolate your process memory from all other
-untrusted processes.
+- **Unmanaged Runtimes (C/C++):** Use explicit secure zeroing functions (`memset_s()`, `explicit_bzero()`, `SecureZeroMemory()`) to overwrite memory buffers immediately after use, preventing compilers from optimizing away the zeroing operation as dead code. Note that intermediate copies in registers or stack frames may still persist until overwritten.
+- **Managed Runtimes (Java, .NET, Go):** Avoid immutable string types for sensitive credentials, as they remain in the managed heap until garbage collection occurs and cannot be overwritten in place. Prefer mutable byte buffers or primitive arrays and overwrite them using runtime-appropriate clearing mechanisms immediately after consumption as a best-effort exposure-reduction practice. However, developers must recognize that managed runtimes may create internal copies or relocate objects during garbage collection compaction, JIT compilation, or runtime I/O without application control, so complete zeroization in managed environments cannot be guaranteed.
+- **Process Separation:** Isolate sensitive secret-handling or cryptographic operations in dedicated helper processes running under restricted OS user accounts with limited inter-process communication (IPC) permissions, reducing the exposure surface of the primary application.
+- **Operating System Safeguards:** Apply platform-level controls calibrated to specific failure modes:
+    - **Core-dump prevention:** Restrict or disable crash dumps using platform-supported controls, such as setting `RLIMIT_CORE` to zero or marking the process non-dumpable (e.g., `PR_SET_DUMPABLE` on Linux), to prevent credentials from being written to crash artifacts.
+    - **Memory page locking:** Where supported, lock sensitive memory pages using `mlock()` or `VirtualLock()` to prevent sensitive buffers from being written to unencrypted swap or paging files. Note that locking pages against paging does not itself exclude them from process core dumps or crash artifacts.
 
-Despite the implementation difficulties, in highly sensitive
-environments, protecting secrets in memory can
-be a valuable additional layer of security. For example, in scenarios where an
-advanced attacker can cause a system to crash and gain access to a memory dump,
-they may be able to extract secrets from it. Therefore, carefully safeguarding
-secrets in memory is recommended for untrusted environments or situations where
-tight security is of utmost importance.
-
-Furthermore, in lower-level languages like C/C++, it is relatively easy to protect
-secrets in memory. Thus, it may be worthwhile to implement this practice even if
-the risk of an attacker gaining access to the memory is low. On the other hand, for
-programming languages that rely on garbage collection, securing secrets in memory
-generally is much more difficult.
-
-- **Structures and Classes:** In .NET and Java, do not use immutable structures
-    such as Strings to store secrets, since it is impossible to force them to
-    be garbage collected. Instead, use primitive types such as byte arrays or
-    char arrays, where the memory can be directly overwritten.
-
-- **Zeroing Memory:** After a secret has been used, the memory it occupied
-  should be zeroed out to prevent it from lingering in memory where it could
-  potentially be accessed.
-
-- **Memory Encryption:** In some cases, it may be possible to use hardware or
-  operating system features to encrypt the entire memory space of the process
-  handling the secret. This can provide an additional layer of security.
-
-Remember, the goal is to minimize the time window where the secret is in
-plaintext in memory as much as possible.
-
-For more detailed information, see
-[Testing Memory for Sensitive Data](https://mas.owasp.org/MASTG/tests/android/MASVS-STORAGE/MASTG-TEST-0011)
-from the OWASP MAS project.
+For mobile and client-side memory inspection risks and analysis techniques, see [OWASP MASTG Process Memory](https://mas.owasp.org/MASTG/knowledge/android/MASVS-STORAGE/MASTG-KNOW-0051/).
 
 ### 2.6 Auditing
 
-Auditing is an essential part of secrets management due to the nature of the application. You must implement auditing securely to be resilient against attempts to tamper with or delete the audit logs. At a minimum, you should audit the following:
+Comprehensive audit logs from secrets management systems are essential for detecting unauthorized access, policy violations, and credential compromise. Audit logs must capture secrets-specific events:
 
-- Who requested a secret and for what system and role.
-- Whether the secret request was approved or rejected.
-- When the secret was used and by whom/what.
-- When the secret has expired.
-- Whether there were any attempts to reuse expired secrets.
-- If there have been any authentication or authorization errors.
-- When the secret was updated and by whom/what.
-- Any administrative actions and possible user activity on the underlying supporting infrastructure stack.
+- Secret access requests, approvals, and rejections, recording the requesting identity, target secret, and role.
+- Secret creation, updates, manual or automated rotations, and revocations.
+- Authorization and authentication errors, abnormal access patterns, or attempts to access expired credentials.
+- Administrative actions, policy modifications, and underlying infrastructure events.
 
-It is essential that all auditing has correct timestamps. Therefore, the secret management solution should have proper time sync protocols set up at its supporting infrastructure. You should monitor the stack on which the solution runs for possible clock-skew and manual time adjustments.
+For general guidance on log integrity, timestamp synchronization, tamper resistance, and log forwarding, see the [Logging Cheat Sheet](Logging_Cheat_Sheet.md).
 
 ### 2.7 Secret Lifecycle
 
-Secrets follow a lifecycle. The stages of the lifecycle are as follows:
+Secrets must be managed systematically across their operational lifecycle per cryptographic lifecycle recommendations such as [NIST SP 800-57 Part 1](https://csrc.nist.gov/pubs/sp/800/57/pt1/r5/final):
 
-- Creation
-- Rotation
-- Revocation
-- Expiration
-
-#### 2.7.1 Creation
-
-New secrets must be securely generated and cryptographically robust enough for their purpose. Secrets must have the minimum privileges assigned to them to enable their required use/role.
-
-You should transmit credentials securely, such that ideally, you don't send the password along with the username when requesting user accounts. Instead, you should send the password via a secure channel (e.g., mutually authenticated connection) or a side-channel such as push notification, SMS, email. Refer to the [Multi-Factor Authentication Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Multifactor_Authentication_Cheat_Sheet) to learn about the pros and cons of each channel.
-
-Applications may not benefit from having multiple communication channels, so you must provision credentials securely.
-
-See [the Open CRE project on secrets lookup](https://www.opencre.org/cre/223-780) for more technical recommendations on secret creation.
-
-#### 2.7.2 Rotation
-
-You should regularly rotate secrets so that any stolen credentials will only work for a short time. Regular rotation will also reduce the tendency for users to fall back to bad habits such as reusing credentials.
-
-Depending on a secret's function and what it protects, the lifetime could be from minutes (think end-to-end encrypted chats with perfect forward secrecy) to years (consider hardware secrets).
-
-User credentials are excluded from regular rotation. These should only be rotated if there is suspicion or evidence that they have been compromised, according to [NIST recommendations](https://pages.nist.gov/800-63-FAQ/#q-b05).
-
-#### 2.7.3 Revocation
-
-When secrets are no longer required or potentially compromised, you must securely revoke them to restrict access. With (TLS) certificates, this also involves certificate revocation.
-
-#### 2.7.4 Expiration
-
-You should create secrets to expire after a defined time where possible. This expiration can either be active expiration by the secret consuming system, or an expiration date set at the secrets management system forcing supporting processes to be triggered, resulting in a secret rotation.
-You should apply policies through the secrets management solution to ensure credentials are only made available for a limited time appropriate for the type of credentials. Applications should verify that the secret is still active before trusting it.
+- **Creation:** Generate secrets using the operating system or runtime platform's cryptographically secure random number generator (CSPRNG) or platform API (such as `/dev/urandom` or `getrandom()` on Linux, `crypto.getRandomValues()` in Web Crypto, or language-standard cryptographic libraries). Developers should rely on platform-provided cryptographic randomness rather than implementing custom random generators or manually seeding entropy pools. For systems requiring standardized deterministic random bit generator mechanisms, refer to [NIST SP 800-90A Rev. 1](https://csrc.nist.gov/pubs/sp/800/90/a/r1/final). Ensure appropriate key lengths and entropy for the cryptographic purpose, and scope newly created credentials to the minimum privileges required.
+- **Distribution:** Deliver secrets directly to authorized workloads over cryptographically secure channels providing server authentication, integrity, and confidentiality (such as TLS), or through platform injection mechanisms (such as access-restricted in-memory volume mounts). Avoid passing secrets through environment variables where feasible, as environment variables risk exposure through process listing, child-process inheritance, crash dumps, and application diagnostic logs. Never transmit credentials over unencrypted channels or via messaging systems such as email or SMS.
+- **Rotation:** Regularly rotate machine credentials and API keys through automated workflows to limit the validity window of compromised secrets. Manage human authentication credentials according to their specific credential type:
+    - For memorized passwords, follow [NIST SP 800-63B-4 §3.1.1.2](https://pages.nist.gov/800-63-4/sp800-63b.html#passwordver): do not require periodic password changes, and force a password change when there is evidence that the authenticator has been compromised, as arbitrary periodic expiration encourages predictable substitutions without improving security.
+    - For time-based one-time password (TOTP) shared secrets, manage lifecycle through secure enrollment, authenticator rebinding, and prompt revocation upon device loss.
+    - For WebAuthn and passkey credentials, manage lifecycle through credential registration, device lifecycle events, and explicit revocation.
+- **Revocation:** Explicitly and immediately revoke secrets when they are no longer required, when associated workloads are decommissioned, or upon any suspicion of compromise. Certificate management must include corresponding certificate revocation workflows.
+- **Expiration:** Enforce explicit validity bounds and time-to-live (TTL) leases where supported. Note that a TTL configured in a secrets manager only expires the lease in the vault; credential expiration is not enforced unless the target backing service validates validity windows or the secrets manager explicitly revokes the credential upon lease expiry.
 
 ### 2.8 Transport Layer Security (TLS) Everywhere
 
-Never transmit secrets via plaintext. In this day and age, there is no excuse given the ubiquitous adoption of TLS.
-
-Furthermore, you can effectively use secrets management solutions to provision TLS certificates.
+Never transmit secrets in plaintext. Enforce Transport Layer Security (TLS) with strict certificate validation for all secrets management APIs, client connections, and secret retrieval workflows. Where zero-trust architectures require cryptographic client identity verification at the transport layer, deploy Mutual TLS (mTLS). For detailed protocol configuration, cipher suite selection, and certificate validation requirements, consult the [Transport Layer Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Transport_Layer_Security_Cheat_Sheet.html).
 
 ### 2.9 Downtime, Break-glass, Backup and Restore
 
-Consider the possibility that a secrets management service becomes unavailable for various reasons, such as scheduled downtime for maintenance. It could be impossible to retrieve the credentials required to restore the service if you did not previously acquire them. Thus, choose maintenance windows carefully based on earlier metrics and audit logs.
+Secrets management systems require robust business continuity and disaster-recovery procedures:
 
-Next, the backup and restore procedures of the system should be regularly tested and audited for their security. A few requirements regarding backup & restore. Ensure that:
-
-- An automated backup procedure is in place and executed periodically; base the frequency of the backups and snapshots on the number of secrets and their lifecycle.
-- Frequently test restore procedures to guarantee that the backups are intact.
-- Encrypt backups and put them on secure storage with reduced access rights. Monitor the backup location for (unauthorized) access and administrative actions.
-
-Lastly, you should implement emergency ("break-glass") processes to restore the service if the system becomes unavailable for reasons other than regular maintenance. Therefore, emergency break-glass credentials should be regularly backed up securely in a secondary secrets management system and tested routinely to verify they work.
+- **Automated Backups:** Execute periodic, automated backups of secrets stores and cryptographic configurations, calibrated to secret volume and update velocity.
+- **Restoration Drills:** Regularly test backup restoration procedures in an isolated environment to verify backup integrity and validate recovery time objectives.
+- **Secure Backup Storage:** Encrypt backups at rest, restrict storage access permissions, and monitor the backup location for unauthorized access attempts.
+- **Break-Glass Emergency Access:** Maintain documented, audited emergency procedures to restore service if primary authentication or secrets services fail. Store emergency break-glass credentials in an independent, secondary secrets management system or secure offline custody to eliminate circular dependencies during disaster recovery, and routinely test break-glass access workflows.
 
 ### 2.10 Policies
 
-Consistently enforce policies defining the minimum complexity requirements of passwords and approved encryption algorithms at an organization-wide level. Using a centralized secrets management solution can help companies implement these policies.
-
-Next, having an organization-wide secrets management policy can help enforce applying the best practices defined in this cheat sheet.
+Consistently enforce organization-wide policies defining approved encryption algorithms, key lengths, password strength standards, and mandatory secrets lifecycle controls. For human-chosen passwords, organizations should enforce an appropriate minimum length (such as at least 8 characters when multi-factor authentication is required, or at least 15 characters without MFA, as outlined in the [Authentication Cheat Sheet](Authentication_Cheat_Sheet.md)), screen against common, expected, or compromised passwords, and avoid arbitrary character-composition rules (such as mandatory special characters or uppercase requirements). Centralized secrets management solutions provide the technical enforcement mechanism to apply cryptographic and lifecycle policies uniformly across development, operational, and cloud environments.
 
 ### 2.11 Metadata: prepare to move the secret
 
-A secret management solution should provide the capability to store at least the following metadata about a secret:
+A secrets management solution should track essential metadata for each managed secret:
 
-- When it was created/consumed/archived/rotated/deleted
-- Who created/consumed/archived/rotated/deleted it (e.g., both the actual producer and the engineer using the production method)
-- What created/consumed/archived/rotated/deleted it
-- Who to contact when having trouble with the secret or having questions about it
-- For what the secret is used (e.g., designated intended consumers and purpose of the secret)
-- What type of secret it is (e.g., AES Key, HMAC key, RSA private key)
-- When you need to rotate it, if done manually
+- **Ownership and Contact:** Technical owner, responsible team, and designated emergency contact.
+- **Purpose and Scope:** Consuming applications, target systems, environments, and business purpose.
+- **Cryptographic Details:** Secret type (e.g., symmetric key, asymmetric key pair, database credential, API token) and algorithm parameters.
+- **Lifecycle Timestamps:** Creation, last consumption, modification, archive, and scheduled rotation dates.
 
-Note: if you don't store metadata about the secret nor prepare to move, you will increase the probability of vendor lock-in.
+Structured metadata facilitates security audits, ownership transitions, automated rotation, and provider migrations to mitigate vendor lock-in.
 
 ### 2.12 Passwordless Authentication and Token Security
 
@@ -270,80 +118,56 @@ Federation still requires protecting issued tokens and any client credentials. F
 
 ## 3 Continuous Integration (CI) and Continuous Deployment (CD)
 
-Building, testing and deploying changes generally requires access to many systems. Continuous Integration (CI) and Continuous Deployment (CD) tools typically store secrets to provide configuration to the application or during deployment. Alternatively, they interact heavily with the secrets management system. Various best practices can help smooth out secret management in CI/CD; we will deal with some of them in this section.
+Continuous Integration (CI) and Continuous Deployment (CD) tools frequently store secrets to configure applications or interact with secrets management systems during deployment. For general CI/CD pipeline hardening, runner isolation, and build-log masking, see the [CI/CD Security Cheat Sheet](CI_CD_Security_Cheat_Sheet.md). This section covers architectural patterns and controls for managing secrets accessed or delivered by pipelines.
 
 ### 3.1 Hardening your CI/CD pipeline
 
-CI/CD tooling consumes (high-privilege) credentials regularly. Ensure that the pipeline cannot be easily hacked or misused by employees. Here are a few guidelines which can help you:
-
-- Treat your CI/CD tooling as a production environment: harden it, patch it and harden the underlying infrastructure and services.
-- Have Security Event Monitoring in place.
-- Implement least-privilege access: developers do not need to be able to administer projects. Instead, they only need to be able to execute required functions, such as setting up pipelines, running them, and working with code. Administrative tasks can quickly be done using configuration-as-code in a separate repository used by the CI/CD system to update its configuration. There is no need for privileged roles that might have access to secrets.
-- Make sure that pipeline output does not leak secrets, and you can't listen in on production pipelines with debugging tools.
-- Make sure you cannot exec into any runners and workers for a CI/CD system.
-- Have proper authentication, authorization and accounting in place.
-- Ensure only an approved process can create pipelines, including MR/PR steps to ensure that a created pipeline is security-reviewed.
+For guidance on securing CI/CD infrastructure, pipeline execution environments, and source control configurations, see the [CI/CD Security Cheat Sheet](CI_CD_Security_Cheat_Sheet.md) (specifically [Secure SCM Configuration](CI_CD_Security_Cheat_Sheet.md#secure-scm-configuration) and [Pipeline and Execution Environment](CI_CD_Security_Cheat_Sheet.md#pipeline-and-execution-environment)).
 
 ### 3.2 Where should a secret be?
 
-There are various places where you can store a secret to execute CI/CD actions:
-
-- As part of your CI/CD tooling: you can store a secret in [GitLab](https://docs.gitlab.com/charts/installation/secrets.html)/[GitHub](https://docs.github.com/en/actions/security-guides/encrypted-secrets)/[Jenkins](https://www.jenkins.io/doc/developer/security/secrets/). This is not the same as committing it to code.
-- As part of your secrets-management system: you can store a secret in a secrets management system, such as facilities provided by a cloud provider ([AWS Secrets Manager](https://aws.amazon.com/secrets-manager/), [Azure Key Vault](https://learn.microsoft.com/en-us/azure/key-vault/general/basic-concepts), [Google Secret Manager](https://cloud.google.com/secret-manager)), or other third-party facilities ([Hashicorp Vault](https://www.vaultproject.io/), [Conjur](https://www.conjur.org/), [Keeper](https://www.keepersecurity.com/)). In this case, the CI/CD pipeline tooling requires credentials to connect to these secret management systems to have secrets in place. See [Cloud Providers](#4-cloud-providers) for more details on using a cloud provider's secret management system.
-
-Another alternative here is using the CI/CD pipeline to leverage the Encryption as a Service from the secrets management systems to do the encryption of a secret. The CI/CD tooling can then commit the encrypted secret to git, which can be fetched by the consuming service on deployment and decrypted again. See section 3.6 for more details.
-
-Note: not all secrets must be in the CI/CD pipeline to get to the actual deployment. Instead, make sure that the deployed services take care of part of their secrets management at their own lifecycle (e.g., deployment, runtime and destruction).
+When deploying applications, select a secret delivery model based on your environment's isolation and lifecycle requirements:
 
 #### 3.2.1 As part of your CI/CD tooling
 
-When secrets are part of your CI/CD tooling, it means that these secrets are exposed to your CI/CD jobs. CI/CD tooling can comprise, e.g., GitHub secrets, GitLab repository secrets, ENV Vars/Var Groups in Microsoft Azure DevOps, Kubernetes Secrets, etc.
-These secrets are often configurable/viewable by people who have the authorization to do so (e.g., a maintainer in GitHub, a project owner in GitLab, an admin in Jenkins, etc.), which together line up for the following best practices:
+When secrets are part of your CI/CD tooling (such as GitHub secrets, GitLab repository secrets, Azure DevOps variable groups, or Jenkins credentials), they are exposed to pipeline jobs and project maintainers. When using tool-stored secrets:
 
-- No "big secret": ensure that secrets in your CI/CD tooling that are not long-term, don't have a wide blast radius, and don't have a high value. Also, limit shared secrets (e.g., never have one password for all administrative users).
-- As is / To be: have a clear overview of which users can view or alter the secrets. Often, maintainers of a GitLab/GitHub project can see or otherwise extract its secrets.
-- Reduce the number of people that can perform administrative tasks on the project to limit exposure.
-- Log & Alert: Assemble all the logs from the CI/CD tooling and have rules in place to detect secret extraction or misuse, whether through accessing them through a web interface or dumping them while double Base64 encoding or encrypting them with OpenSSL.
-- Rotation: Regularly rotate secrets.
-- Forking should not leak: Validate that a fork of the repository or copy of the job definition does not copy the secret.
-- Document: Make sure you document which secrets you store as part of your CI/CD tooling and why so that you can migrate these easily when required.
+- **Limit blast radius**: Avoid storing high-value, long-term, or widely scoped credentials in CI/CD variables; never share credentials across administrative users.
+- **Review access permissions**: Maintain an overview of which users and roles can view or modify stored secrets, and review these permissions periodically.
+- **Prevent fork leakage**: Validate that a repository fork or copied job definition does not expose or copy stored secrets.
+- **Rotate regularly**: Establish a defined rotation schedule for secrets maintained within CI/CD tooling.
+- **Document stored secrets**: Maintain documentation of which secrets are stored as part of your CI/CD tooling, including their purpose and ownership, to simplify audits and future migrations.
 
 #### 3.2.2 Storing it in a secrets management system
 
-Naturally, you can store secrets in a designated secrets management solution. For example, you can use a solution offered by your (cloud) infrastructure provider, such as [AWS Secrets Manager](https://aws.amazon.com/secrets-manager/), [Google Secrets Manager](https://cloud.google.com/secret-manager), or [Azure Key Vault](https://learn.microsoft.com/en-us/azure/key-vault/general/basic-concepts). You can find more information about these in [section 4](#4-cloud-providers) of this cheat sheet. Another option is a dedicated secrets management system, such as [Hashicorp Vault](https://www.vaultproject.io/), [Keeper](https://www.keepersecurity.com/), [Conjur](https://www.conjur.org/).
-Here are a few do's and don'ts for the CI/CD interaction with these systems. Make sure that the following is taken care of:
+Pipelines can retrieve credentials dynamically from a dedicated secrets manager (see [Cloud Providers](#4-cloud-providers)). When integrating pipelines with external secrets managers:
 
-- Rotation/Temporality: credentials used by the CI/CD tooling to authenticate against the secret management system are rotated frequently and expire after a job completes.
-- Scope of authorization: scope credentials used by the CI/CD tooling (e.g., roles, users, etc.), only authorize those secrets and services of the secret management system required for the CI/CD tooling to execute its job.
-- Attribution of the caller: credentials used by the CI/CD tooling still hold attribution of the one calling the secrets management solution. Ensure you can attribute any calls made by the CI/CD tooling to a person or service that requested the actions of the CI/CD tooling. If this is not possible through the default configuration of the secrets manager, make sure that you have a correlation setup in terms of request parameters.
-- All of the above: Still follow those do's and don'ts listed in section 3.2.1: log & alert, take care of forking, etc.
-- Backup: back up secrets to product-critical operations in separate storage (e.g., cold storage), especially encryption keys.
+- **Avoid static bootstrap credentials**: Authenticate pipeline runners using short-lived OpenID Connect (OIDC) tokens and workload identity federation (see the [Workload Identity Federation Cheat Sheet](Workload_Identity_Federation_Cheat_Sheet.md)), eliminating static cloud access keys from the CI/CD platform.
+- **Separate federation from secret access**: Token exchange establishes the workload's identity but does not automatically grant access to secrets. Separate the permission to exchange an OIDC token or impersonate an identity from distinct, least-privilege permissions required to access specific secrets for the active build or deployment stage.
+- **Enforce job-scoped temporality**: Issue ephemeral, dynamic credentials with short time-to-live (TTL) leases. Stopping a runner or completing a build does not itself revoke issued credentials; credentials expire according to configured lease TTLs or must be explicitly revoked when no longer needed.
+- **Preserve caller attribution**: Ensure requests from the CI/CD pipeline to the secrets manager can be attributed to the specific user, job trigger, or commit that initiated the pipeline run.
 
 #### 3.2.3 Not touched by CI/CD at all
 
-Secrets do not necessarily need to be brought to a consumer of the secret by a CI/CD pipeline. It is even better when the consumer of the secret retrieves the secret. In that case, the CI/CD pipeline still needs to instruct the orchestrating system (e.g., [Kubernetes](https://kubernetes.io/)) that it needs to schedule a specific service with a given service account with which the consumer can then retrieve the required secret. The CI/CD tooling then still has credentials for the orchestrating platform but no longer has access to the secrets themselves. The do's and don'ts regarding these credentials types are similar to those described in section 3.2.2.
+The recommended approach avoids passing application runtime secrets through the CI/CD pipeline entirely. The pipeline deploys the application with a platform identity (such as a Kubernetes service account or cloud IAM role), and the deployed service retrieves its own secrets directly from the secrets manager at runtime. This decouples build infrastructure from production application secrets.
 
 ### 3.3 Authentication and Authorization of CI/CD tooling
 
-CI/CD tooling should have designated service accounts, which can only operate in the scope of the required secrets or orchestration of the consumers of a secret. Additionally, a CI/CD pipeline run should be easily attributable to the one who has defined the job or triggered it to detect who has tried to exfiltrate secrets or manipulate them. When you use certificate-based auth, the caller of the pipeline identity should be part of the certificate. If you use a token to authenticate towards the mentioned systems, make sure you set the principal requesting these actions (e.g., the user or the job creator).
-
-Verify on a periodic basis whether this is (still) the case for your system so that you can do logging, attribution, and security alerting on suspicious actions effectively.
+CI/CD service accounts must operate with least privilege, scoped strictly to the required secrets or deployment targets. Where supported, authenticate pipelines using workload identity federation (OIDC), exchanging the pipeline's signed ID token for short-lived credentials from the target secrets store or cloud provider. Ensure pipeline authentication preserves caller identity, such as by passing the triggering user, workflow identity, or job creator in token claims or certificates, so that secret access in external stores can be audited back to a specific initiator. Verify these attribution mappings periodically.
 
 ### 3.4 Logging and Accounting
 
-Attackers can use CI/CD tooling to extract secrets. They could, for example, use administrative interfaces or job creation that exfiltrates the secret using encryption or double Base64 encoding. Therefore, you should log every action in a CI/CD tool. You should define security alerting rules at every non-standard manipulation of the pipeline tool and its administrative interface to monitor secret usage.
-Logs should be queryable for at least 90 days and stored for a more extended period in cold storage. It might take security teams time to understand how attackers can exfiltrate or manipulate a secret using CI/CD tooling.
+Define security alerting rules to detect unauthorized access to or attempted exfiltration of secrets, such as anomalous secret retrieval, unexpected outbound network requests, or attempts to dump secrets to logs. Define CI/CD audit-log retention periods according to incident investigation requirements and applicable legal or regulatory compliance mandates. For general pipeline logging configuration, see [Visibility and Monitoring](CI_CD_Security_Cheat_Sheet.md#visibility-and-monitoring) in the CI/CD Security Cheat Sheet.
 
 ### 3.5 Rotation vs Dynamic Creation
 
-You can leverage CI/CD tooling to rotate secrets or instruct other components to do the rotation of the secret. For instance, the CI/CD tool can request a secrets management system or another application to rotate the secret. Alternatively, the CI/CD tool or another component could set up a dynamic secret: a secret required for a consumer to use for as long as it lives. Tie invalidation to the provider's [lease expiry or explicit revocation](https://developer.hashicorp.com/vault/docs/concepts/lease); stopping the consumer alone does not revoke the secret. This procedure reduces possible leakage of a secret and allows for easy detection of misuse. If an attacker uses a secret from anywhere other than the consumer's IP, you can easily detect it.
+Pipelines can trigger automated rotation or request dynamic, ephemeral credentials for deployment operations. When using dynamic secrets, bind credential lifecycles to the provider's [lease expiry or explicit revocation](https://developer.hashicorp.com/vault/docs/concepts/lease), as described in [3.2.2](#322-storing-it-in-a-secrets-management-system). Dynamic credentials significantly reduce the exposure window of deployment credentials and simplify misuse detection.
 
 ### 3.6 Pipeline Created Secrets
 
-You can use pipeline tooling to generate secrets and either offer them directly to the service deployed by the tooling or provide the secret to a secrets management solution. Alternatively, the secret can be stored encrypted in git so that the secret and its metadata is as close to the developer's daily place of work as possible. A git-stored secret does require that developers cannot decrypt the secrets themselves and that every consumer of a secret has its encrypted variant of the secret. For instance: the secret should then be different per DTAP environment and be encrypted with another key. For each environment, only the designated consumer in that environment should be able to decrypt the specific secret. A secret does not leak cross-environment and can still be easily stored next to the code.
-Consumers of a secret could now decrypt the secret using a sidecar, as described in section 5.2. Instead of retrieving the secrets, the consumer would leverage the sidecar to decrypt the secret.
+When pipelines generate secrets during deployment, they can register them directly with a secrets manager or commit asymmetrically encrypted secrets to Git (the GitOps pattern). For example, with [Sealed Secrets](https://github.com/bitnami-labs/sealed-secrets#sealed-secrets-for-kubernetes), the `kubeseal` CLI encrypts a Kubernetes Secret into a `SealedSecret` custom resource using the cluster's public key. The encrypted resource is committed to Git, and an in-cluster Sealed Secrets controller uses its private key to decrypt the resource and create the standard Kubernetes Secret. In a GitOps workflow, encrypt secrets using environment-specific keys so only the designated environment's controller can decrypt them. Any pipeline-generated secrets must use cryptographically secure random generation and appropriate key lengths.
 
-When a pipeline creates a secret by itself, ensure that the scripts or binaries involved adhere to best practices for secret generation. Best practices include secure randomness, proper length of secret creation, etc. and that the secret is created based on well-defined metadata stored somewhere in git or somewhere else.
+[Sealed Secrets wraps its AES-256-GCM session key with RSA-OAEP](https://github.com/bitnami/sealed-secrets/blob/main/docs/developer/crypto.md). Treat ciphertext in Git history as long-lived: anyone with a clone can retain it for later decryption. Restrict repository read access and rotate the underlying secrets, including credentials still valid from older commits.
 
 ## 4 Cloud Providers
 
@@ -354,65 +178,41 @@ For cloud providers, there are at least four essential topics to touch upon:
 - Identity and access management: decreasing the blast radius
 - API quotas or service limits
 
-### 4.1 Services to Use
+### 4.1 Choosing a Secret Management Service
 
-It is best to use a designated secret management solution in any environment. Most cloud providers have at least one service that offers secret management. Of course, it's also possible to run a different secret management solution (e.g., HashiCorp Vault or Conjur) on compute resources within the cloud. We'll consider cloud provider service offerings in this section.
+When selecting a secret management solution in cloud environments, prioritize designated secret management services over general-purpose configuration stores. Key capabilities to evaluate and require:
 
-Sometimes it's possible to automatically rotate your secret, either via a service provided by your cloud provider or a (custom-built) function. Generally, you should prefer the cloud provider's solution since the barrier of entry and risk of misconfiguration are lower. If you use a custom solution, ensure the function's role to do its rotation can only be assumed by said function.
+- **Granular access control**: Support for fine-grained, least-privilege IAM policies scoped to individual secrets or secret versions rather than account-wide access.
+- **Automated rotation support**: Native lifecycle hooks or integration with automated functions to rotate credentials periodically and on demand, enabling phased or dual-credential rotation patterns to minimize service disruption. Prefer native provider rotation when suitable. When custom rotation functions are required, ensure the function's privileged execution role can only be assumed by that rotation function.
+- **Strong encryption at rest and in transit**: Enforced TLS for all API communication and robust encryption at rest, including support for customer-managed keys (CMK) when policy requires organizational control over root keys.
+- **Centralized audit logging**: Comprehensive logging of secret creation, read, modification, and access attempts integrated with organizational audit trails and alerting.
+- **Version tracking and recovery capabilities**: Support for secret versioning to safely deploy and rotate credentials, alongside rollback and recovery options to prevent accidental data loss.
 
-#### 4.1.1 AWS
+#### 4.1.1 Native Cloud Provider Services
 
-For AWS, the recommended solution is [AWS Secrets Manager](https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html).
+Major cloud providers offer native managed secrets services designed to integrate directly with their platform identity and access management (IAM) and centralized audit logging infrastructure. When operating primarily within a single cloud provider, using these native services helps reduce operational complexity compared to running self-managed vault instances. However, native services vary in their feature sets, encryption models, and automation support. Teams should evaluate each provider offering against their security and operational requirements, distinguishing dedicated secrets managers from general configuration stores that may lack built-in rotation or default encryption:
 
-Permissions are granted at the secret level. Check out the [Secrets Manager best practices](https://docs.aws.amazon.com/secretsmanager/latest/userguide/best-practices.html).
+- **Amazon Web Services (AWS)**: [AWS Secrets Manager](https://docs.aws.amazon.com/secretsmanager/latest/userguide/intro.html) provides dedicated secrets storage, fine-grained IAM scoping, and automated rotation (see [AWS Secrets Manager best practices](https://docs.aws.amazon.com/secretsmanager/latest/userguide/best-practices.html)), contrasted with [AWS Systems Manager Parameter Store](https://docs.aws.amazon.com/systems-manager/latest/userguide/systems-manager-parameter-store.html) for general configuration.
+- **Google Cloud Platform (GCP)**: [Google Cloud Secret Manager](https://cloud.google.com/secret-manager/docs) provides centralized secrets management with IAM-based access control and versioning (see [Google Cloud Secret Manager best practices](https://cloud.google.com/secret-manager/docs/best-practices)).
+- **Microsoft Azure**: [Azure Key Vault](https://learn.microsoft.com/en-us/azure/key-vault/general/overview) provides centralized secrets, keys, and certificate storage with Azure RBAC integration (see [Azure Key Vault best practices](https://learn.microsoft.com/en-us/azure/key-vault/general/best-practices)).
 
-It is also possible to use the [Systems Manager Parameter Store](https://docs.aws.amazon.com/systems-manager/latest/userguide/systems-manager-parameter-store.html), which is cheaper, but that has a few downsides:
+#### 4.1.2 Hardware Security Modules (HSMs)
 
-- you'll need to make sure you've specified encryption yourself (secrets manager does that by default)
-- it offers fewer auto-rotation capabilities (you will likely need to build a custom function)
-- cross-account sharing is limited to [advanced parameters](https://docs.aws.amazon.com/systems-manager/latest/userguide/parameter-store-shared-parameters.html); sharing encrypted `SecureString` values also requires a customer managed AWS KMS key and separately granting access to that key
-- it doesn't support cross-region replication
-- there are fewer [Security Hub Controls](https://docs.aws.amazon.com/securityhub/latest/userguide/securityhub-standards-fsbp-controls.html) available
+A [Hardware Security Module (HSM)](https://docs.aws.amazon.com/cloudhsm/latest/userguide/introduction.html) is a hardened, tamper-resistant physical device designed to securely generate, store, and manage cryptographic keys and perform cryptographic operations. HSMs protect cryptographic keys rather than managing application credential lifecycles, access leasing, or automated secret rotation; they complement, rather than replace, secrets management services. Cryptographic-module validation (such as FIPS 140 validation) and dedicated single-tenant custody are distinct requirements. For example, AWS KMS uses FIPS 140-validated HSMs in its [standard key stores](https://docs.aws.amazon.com/kms/latest/developerguide/key-store-overview.html). AWS KMS [custom key stores](https://docs.aws.amazon.com/kms/latest/developerguide/key-store-overview.html) support requirements for dedicated HSM control, but introduce additional operational complexity. A dedicated HSM is only warranted when explicit regulatory, contractual, or security policies mandate single-tenant hardware custody or direct cryptographic domain control, as dedicated HSM appliances introduce substantial management, clustering, and disaster-recovery overhead compared to standard key stores.
 
-##### 4.1.1.1 AWS Nitro Enclaves
+#### 4.1.3 Confidential Computing and Enclaves
 
-With [AWS Nitro Enclaves](https://aws.amazon.com/ec2/nitro/nitro-enclaves/), you can create isolated compute environments to further protect and securely process highly sensitive data such as secrets. Enclaves are hardened, and restrict operator access, providing a trusted execution environment. A key feature is cryptographic attestation, which allows you to verify the enclave's identity and ensure only authorized code is running before provisioning secrets to it. This makes it a strong choice for scenarios requiring high assurance in secret handling.
-
-##### 4.1.1.2 AWS CloudHSM
-
-For secrets being used in highly confidential applications, it may be needed to have more control over the encryption and storage of these keys. AWS offers [CloudHSM](https://aws.amazon.com/cloudhsm/), which lets you bring your own key (BYOK) for AWS services. Thus, you will have more control over keys' creation, lifecycle, and durability. Scale a CloudHSM cluster by [adding or removing HSMs](https://docs.aws.amazon.com/cloudhsm/latest/userguide/add-remove-hsm.html); the service makes [periodic encrypted backups of cluster users, keys, and configuration](https://docs.aws.amazon.com/cloudhsm/latest/userguide/manage-backups.html). The cloud service provider, Amazon, will not have any access to the key material stored in **AWS CloudHSM**.
-
-#### 4.1.2 GCP
-
-For GCP, the recommended service is [Secret Manager](https://cloud.google.com/secret-manager/docs).
-
-Permissions are granted at the secret level.
-
-Check out the [Secret Manager best practices](https://cloud.google.com/secret-manager/docs/best-practices).
-
-##### 4.1.2.1 Google Cloud Confidential Computing
-
-[GCP Confidential Computing](https://cloud.google.com/confidential-computing) is a technology that encrypts data in-use, while it is being processed. This is achieved through services like **Confidential VMs** and **Confidential GKE Nodes**, which leverage AMD Secure Encrypted Virtualization (SEV). This ensures that even Google personnel cannot view the contents of the memory of your virtual machines, providing a high degree of protection for secrets that must be held in memory.
-
-#### 4.1.3 Azure
-
-For Azure, the recommended service is [Key Vault](https://docs.microsoft.com/en-us/azure/key-vault/).
-
-Azure's [role-based access control (RBAC)](https://learn.microsoft.com/en-us/azure/key-vault/general/rbac-guide) supports role assignments for individual secrets, keys, and certificates. Follow the [Identity and Access Management guidance](#43-identity-and-access-management-iam) for access scopes and vault boundaries.
-
-Check out the [Key Vault best practices](https://docs.microsoft.com/en-us/azure/key-vault/general/best-practices).
-
-##### 4.1.3.1 Azure Confidential Computing
-
-With [Azure Confidential Computing](https://azure.microsoft.com/en-us/solutions/confidential-compute/#overview), you can create trusted execution environments. This technology isolates sensitive data within a protected container, ensuring that it is encrypted both at rest, in transit, and in use. Services like **Azure Confidential Virtual Machines** and **Confidential Containers on ACI** utilize technologies like Intel SGX and AMD SEV-SNP to create these secure enclaves. This prevents unauthorized access from cloud administrators, malware, or other tenants, making it a robust solution for secret management.
-
-##### 4.1.3.2 Azure Dedicated HSM
-
-For secrets being used in Azure environments and requiring special security considerations, Azure offers [Azure Dedicated HSM](https://azure.microsoft.com/en-us/services/azure-dedicated-hsm/). This allows you more control over the secrets stored on it, including enhanced administrative and cryptographic control. The cloud service provider, Microsoft, will not have any access to the key material stored in Azure Dedicated HSM.
+Confidential computing and enclave technologies provide hardware-isolated execution environments to protect secrets in memory during processing. Isolation boundaries and threat models vary by platform architecture: while certain hardware-enforced memory-encryption models isolate workloads from host administrators and adjacent tenants, other enclave models rely on the platform hypervisor for partitioning and isolation. Never release secrets or decryption keys to an isolated environment until cryptographic attestation has been verified. The relying party or key management system must, in accordance with approved appraisal policies, cryptographically verify evidence of the approved workload's identity and configuration and ensure that the evidence is fresh. Nonce-based freshness verification can help prevent replay attacks. For architectural patterns separating attesters, verifiers, and relying parties, see [RFC 9334, Section 2.3: Confidential Data Protection](https://datatracker.ietf.org/doc/html/rfc9334#section-2.3).
 
 #### 4.1.4 Other clouds, Multi-cloud, and Cloud agnostic
 
-If you're using multiple cloud providers, you should consider using a cloud-agnostic secret management solution. This will allow you to use the same secret management solution across all your cloud providers (and possibly also on-premises). Another advantage is that this avoids vendor lock-in with a specific cloud provider, as the solution can be used on any cloud provider.
+Managing secrets across multiple cloud providers introduces distinct operational and security challenges: disparate APIs, varying access control models, inconsistent rotation mechanisms, and fragmented audit logging across providers.
+
+To address these challenges and avoid vendor lock-in, consider using a cloud-agnostic secrets management solution that can operate across all your cloud environments (and on-premises). A centralized, cloud-agnostic solution allows you to:
+
+- Standardize security policies and access controls across different platforms using least-privilege principles.
+- Automate key and secret rotation consistently across environments rather than maintaining separate per-provider workflows.
+- Centralize audit logging and monitoring to detect secret extraction or abnormal access patterns across all clouds.
 
 There are open-source and commercial solutions available. Some examples are:
 
@@ -428,7 +228,7 @@ This section will describe how a secret is encrypted and how you can manage the 
 
 Server-side encryption of secrets ensures that the cloud provider takes care of the encryption of the secret in storage. The secret is then safeguarded against compromise while at rest. Encryption at rest often does not require additional work other than selecting the key to encrypt it with (See section 4.2.2). However, when you submit the secret to another service, it will no longer be encrypted. It is decrypted before sharing with the intended service or human user.
 
-Client-side encryption of secrets ensures that the secret remains encrypted until you actively decrypt it. This means it is only decrypted when it arrives at the consumer. You need to have a proper crypto system to cater for this. Think about mechanisms such as PGP using a safe configuration and other more scalable and relatively easy to use systems. Client-side encryption can provide an end-to-end encryption of the secret: from producer to consumer.
+Encrypt secrets at the producer so only the intended consumer can decrypt them. Where both endpoints support post-quantum OpenPGP, use the composite ML-KEM encryption keys in [RFC 9980](https://www.rfc-editor.org/rfc/rfc9980.html). If either endpoint requires classical OpenPGP, assume recorded ciphertext can be retained for later decryption and deliver long-lived secrets through a post-quantum protected channel.
 
 #### 4.2.2 Bring Your Own Key versus Cloud Provider Key
 
@@ -535,7 +335,7 @@ Secrets Management goes hand in hand with encryption. After all, secrets must be
 
 ### 7.1 Encryption Types to Use
 
-You can use various encryption types to secure a secret as long as they provide sufficient security, including adequate resistance against quantum computing-based attacks. Given that this is a moving field, it is best to take a look at sources like [keylength.com](https://www.keylength.com/en/4/), which enumerate up-to-date recommendations on the usage of encryption types and key lengths for existing standards, as well as the NSA's [Commercial National Security Algorithm Suite 2.0](https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF) which enumerates quantum resistant algorithms.
+You can use various encryption types to secure a secret as long as they provide sufficient security, including adequate resistance against quantum computing-based attacks. Given that this is a moving field, it is best to follow current recommendations such as [NIST SP 800-57 Part 1](https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-57pt1r5.pdf), which lists comparable security strengths for algorithms and key lengths, and the time frames during which each strength is acceptable, as well as the NSA's [Commercial National Security Algorithm Suite 2.0](https://media.defense.gov/2022/Sep/07/2003071834/-1/-1/0/CSA_CNSA_2.0_ALGORITHMS_.PDF) which enumerates quantum resistant algorithms. Include how each secret's data key is wrapped, plus existing wrapped keys and backups, in your [PQC migration plan](Post_Quantum_Cryptography_Cheat_Sheet.md).
 
 Please note that in all cases, we need to preferably select an algorithm that provides encryption and confidentiality at the same time, such as AES-256 using GCM [(Galois Counter Mode)](https://en.wikipedia.org/wiki/Galois/Counter_Mode), or a mixture of ChaCha20 and Poly1305 according to the best practices in the field.
 
@@ -658,38 +458,9 @@ Additional considerations for logging of secrets usage should include:
 
 Consider using a standardized logging format and vocabulary such as the [Logging Vocabulary Cheat Sheet](Logging_Vocabulary_Cheat_Sheet.md) to ensure that all necessary information is logged.
 
-## 10 Secrets Management in a Multi-Cloud Environment
+## 10 Related Cheat Sheets & further reading
 
-### 10.1 Introduction
-
-Managing secrets in a multi-cloud environment presents unique challenges due to the diversity of cloud providers and their respective services. This section discusses the challenges and best practices for managing secrets across multiple cloud providers.
-
-### 10.2 Challenges
-
-1. **Diverse APIs and Interfaces**: Each cloud provider has its own API and interface for managing secrets, which can lead to complexity in integrating and managing secrets across multiple providers.
-2. **Inconsistent Security Policies**: Different cloud providers may have varying security policies and practices, making it challenging to enforce consistent security standards across all environments.
-3. **Key Rotation**: Ensuring that keys are rotated consistently and securely across multiple cloud providers can be difficult, especially if each provider has different mechanisms for key rotation.
-4. **Access Control**: Managing access control for secrets across multiple cloud providers can be complex, as each provider may have different access control mechanisms and policies.
-5. **Auditing and Monitoring**: Ensuring comprehensive auditing and monitoring of secret access and usage across multiple cloud providers can be challenging due to the differences in logging and monitoring capabilities.
-
-### 10.3 Best Practices
-
-1. **Use a Centralized Secrets Management Solution**: Implement a centralized secrets management solution that can integrate with multiple cloud providers. This can help standardize the management of secrets and enforce consistent security policies across all environments. Examples include HashiCorp Vault and CyberArk Conjur.
-2. **Standardize Security Policies**: Define and enforce standardized security policies for managing secrets across all cloud providers. This includes policies for key rotation, access control, and auditing.
-3. **Automate Key Rotation**: Implement automated key rotation processes to ensure that keys are rotated consistently and securely across all cloud providers. Use tools and scripts to automate the rotation process and reduce the risk of human error.
-4. **Implement Fine-Grained Access Control**: Use fine-grained access control mechanisms to restrict access to secrets based on the principle of least privilege. Ensure that access control policies are consistently enforced across all cloud providers.
-5. **Enable Comprehensive Auditing and Monitoring**: Implement comprehensive auditing and monitoring of secret access and usage across all cloud providers. Use centralized logging and monitoring solutions to aggregate and analyze logs from multiple providers.
-
-### 10.4 References
-
-- [HashiCorp Vault](https://www.vaultproject.io/)
-- [CyberArk Conjur](https://www.conjur.org/)
-- [AWS Secrets Manager](https://aws.amazon.com/secrets-manager/)
-- [Azure Key Vault](https://learn.microsoft.com/en-us/azure/key-vault/general/basic-concepts)
-- [Google Cloud Secret Manager](https://cloud.google.com/secret-manager)
-
-## 11 Related Cheat Sheets & further reading
-
+- [CI/CD Security Cheat Sheet](CI_CD_Security_Cheat_Sheet.md)
 - [Key Management Cheat Sheet](Key_Management_Cheat_Sheet.md)
 - [Logging Cheat Sheet](Logging_Cheat_Sheet.md)
 - [Password Storage Cheat Sheet](Password_Storage_Cheat_Sheet.md)
@@ -701,3 +472,6 @@ Managing secrets in a multi-cloud environment presents unique challenges due to 
 - [NIST SP 800-57 Part 1 Rev. 5: Recommendation for Key Management](https://csrc.nist.gov/pubs/sp/800/57/pt1/r5/final)
 - [AWS Secrets Manager: Best practices](https://docs.aws.amazon.com/secretsmanager/latest/userguide/best-practices.html)
 - [Azure Key Vault: Secure your secrets](https://learn.microsoft.com/en-us/azure/key-vault/secrets/secure-secrets)
+- [Google Cloud Secret Manager](https://cloud.google.com/secret-manager)
+- [CyberArk Conjur](https://www.conjur.org/)
+- [HashiCorp Vault](https://www.vaultproject.io/)

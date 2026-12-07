@@ -1,27 +1,16 @@
 # Kubernetes Security Cheat Sheet
 
-## Overview
+## Introduction
 
-This cheat sheet provides a starting point for securing a Kubernetes cluster. It is divided into the following categories:
-
-- Receive Alerts for Kubernetes Updates
-- INTRODUCTION: What is Kubernetes?
-- Securing Kubernetes hosts
-- Securing Kubernetes components
-- Using the Kubernetes dashboard
-- Kubernetes Security Best Practices: Build Phase
-- Kubernetes Security Best Practices: Deploy Phase
-- Kubernetes Security Best Practices: Runtime Phase
-
-For more information about Kubernetes, refer to the Appendix.
+This cheat sheet provides practical security guidance for securing Kubernetes clusters during deployment, configuration, and runtime operations.
 
 ## Receive Alerts for Security Updates and Reporting Vulnerabilities
 
 Join the kubernetes-announce group (<https://kubernetes.io/docs/reference/issues-security/security/>) for emails about security announcements. See the security reporting page (<https://kubernetes.io/docs/reference/issues-security/security>) for more on how to report vulnerabilities.
 
-## INTRODUCTION: What Is Kubernetes?
+## What Is Kubernetes?
 
-Kubernetes is an open source container orchestration engine for automating deployment, scaling, and management of containerized applications. The open source project is hosted by the Cloud Native Computing Foundation (CNCF).
+Kubernetes is an open source container orchestration engine for automating deployment, scaling, and management of containerized applications ([Kubernetes overview](https://kubernetes.io/docs/concepts/overview/)). The open source project is hosted by the Cloud Native Computing Foundation (CNCF).
 
 When you deploy Kubernetes, you get a cluster. A Kubernetes cluster consists of a set of worker machines, called nodes that run containerized applications. The control plane manages the worker nodes and the Pods in the cluster.
 
@@ -57,7 +46,7 @@ Node components run on every node, maintaining running pods and providing the Ku
 **Container:** runtime  
 **Description:** The container runtime is the software that is responsible for running containers |
 
-## SECTION 1: Securing Kubernetes Hosts
+## Securing Kubernetes Hosts
 
 Kubernetes can be deployed in different ways: on bare metal, on-premise, and in the public cloud (a custom Kubernetes build on virtual machines OR use a managed service). Since Kubernetes is designed to be highly portable, customers can easily and migrate their workloads and switch between multiple installations.
 
@@ -79,40 +68,36 @@ Example: apt-update
 
 #### Release schedule for Kubernetes
 
-The Kubernetes project maintains release branches for the most recent three minor releases and it backports the applicable fixes, including security fixes, to those three release branches, depending on severity and feasibility. Patch releases are cut from those branches at a regular cadence, plus additional urgent releases, when required. Hence it is always recommended to upgrade the Kubernetes cluster to the latest available stable version. It is recommended to refer to the version skew policy for further details <https://kubernetes.io/docs/setup/release/version-skew-policy/>.
+The Kubernetes project maintains release branches for the most recent three minor releases and it backports the applicable fixes, including security fixes, to those three release branches, depending on severity and feasibility. Patch releases are cut from those branches at a regular cadence, plus additional urgent releases, when required. Hence it is always recommended to upgrade the Kubernetes cluster to the latest available stable version. It is recommended to refer to the version skew policy for further details [Kubernetes version-skew policy](https://kubernetes.io/releases/version-skew-policy/).
 
 There are several techniques such as rolling updates, and node pool migrations that allow you to complete an update with minimal disruption and downtime.
 
---
-
-## SECTION 2: Securing Kubernetes Components
+## Securing Kubernetes Components
 
 This section discusses how to secure Kubernetes components. It covers the following topics:
 
-- Securing the Kubernetes Dashboard
+- Securing cluster web UIs such as the Kubernetes Dashboard
 - Restricting access to etcd (Important)
 - Controlling network access to sensitive ports
 - Controlling access to the Kubernetes API
 - Implementing role-based access control in Kubernetes
 - Limiting access to Kubelets
 
---
+### Securing Cluster Web UIs
 
-### Securing the Kubernetes Dashboard
+Web UIs for managing a cluster are not part of Kubernetes itself, they have to be installed by the owners of the cluster. Many tutorials install them with a service account that has very high privileges. This caused Tesla and some others to be hacked via a poorly configured Kubernetes Dashboard. (Reference: Tesla cloud resources are hacked to run cryptocurrency-mining malware - <https://arstechnica.com/information-technology/2018/02/tesla-cloud-resources-are-hacked-to-run-cryptocurrency-mining-malware/>)
 
-The Kubernetes dashboard is a webapp for managing your cluster. It is not a part of the Kubernetes cluster itself, it has to be installed by the owners of the cluster. Thus, there are a lot of tutorials on how to do this. Unfortunately, most of them create a service account with very high privileges. This caused Tesla and some others to be hacked via such a poorly configured K8s dashboard. (Reference: Tesla cloud resources are hacked to run cryptocurrency-mining malware - <https://arstechnica.com/information-technology/2018/02/tesla-cloud-resources-are-hacked-to-run-cryptocurrency-mining-malware/>)
+The Kubernetes Dashboard project is now archived and no longer maintained, so it does not receive security fixes ([kubernetes/dashboard](https://github.com/kubernetes/dashboard)). Remove existing Dashboard installs, or replace them with a maintained UI such as [Headlamp](https://github.com/kubernetes-sigs/headlamp), which the Dashboard project recommends.
 
-To prevent attacks via the dashboard, you should follow some tips:
+Whichever UI you run, follow these tips:
 
-- Do not expose the dashboard without additional authentication to the public. There is no need to access such a powerful tool from outside your LAN
-- Turn on Role-Based Access Control (see below), so you can limit the service account the dashboard uses
-- Do not grant the service account of the dashboard high privileges
+- Do not expose the UI without additional authentication to the public. There is no need to access such a powerful tool from outside your LAN
+- Turn on Role-Based Access Control (see below), so you can limit the service account the UI uses
+- Do not grant the service account of the UI high privileges
 - Grant permissions per user, so each user only can see what they are supposed to see
-- If you are using network policies, you can block requests to the dashboard even from internal pods (this will not affect the proxy tunnel via kubectl proxy)
-- Before version 1.8, the dashboard had a service account with full privileges, so check that there is no role binding for cluster-admin left.
-- Deploy the dashboard with an authenticating reverse proxy, with multi-factor authentication enabled. This can be done with either embedded OIDC `id_tokens` or using Kubernetes Impersonation. This allows you to use the dashboard with the user's credentials instead of using a privileged `ServiceAccount`. This method can be used on both on-prem and managed cloud clusters.
-
---
+- If you are using network policies, you can block requests to the UI even from internal pods (this will not affect the proxy tunnel via kubectl proxy)
+- Check that no role binding gives the UI's service account `cluster-admin`.
+- Deploy the UI with an authenticating reverse proxy, with multi-factor authentication enabled. This can be done with either embedded OIDC `id_tokens` or using Kubernetes Impersonation. This allows you to use the UI with the user's credentials instead of using a privileged `ServiceAccount`. This method can be used on both on-prem and managed cloud clusters.
 
 ### Restricting Access To etcd (IMPORTANT)
 
@@ -125,8 +110,6 @@ Administrators should always use strong credentials from the API servers to thei
 #### Limiting access to the primary etcd instance
 
 Allowing other components within the cluster to access the primary etcd instance with read or write access to the full keyspace is equivalent to granting cluster-admin access. Using separate etcd instances for other components or using etcd ACLs to restrict read and write access to a subset of the keyspace is strongly recommended.
-
---
 
 ### Controlling Network Access to Sensitive Ports
 
@@ -156,8 +139,6 @@ An overview of the default ports used in Kubernetes is provided below. Make sure
 | TCP      | 10256       | Kube-proxy Healthz API |
 | TCP      | 30000-32767 | NodePort Services      |
 
---
-
 ### Controlling Access To The Kubernetes API
 
 The first line of defense of Kubernetes against attackers is limiting and securing access to API requests, because those requests are used to control the Kubernetes platform. For more information, refer to the documentation at <https://kubernetes.io/docs/reference/access-authn-authz/controlling-access/>.
@@ -170,15 +151,11 @@ This part contains the following topics:
 - Implementing role-based access in Kubernetes
 - Limiting access to Kubelets
 
---
-
 #### How Kubernetes handles API authorization
 
 In Kubernetes, you must be authenticated (logged in) before your request can be authorized (granted permission to access), and Kubernetes expects attributes that are common to REST API requests. This means that existing organization-wide or cloud-provider-wide access control systems which may handle other APIs work with Kubernetes authorization.
 
 When Kubernetes authorizes API requests using the API server, permissions are denied by default. It evaluates all of the request attributes against all policies and allows or denies the request. All parts of an API request must be allowed by some policy in order to proceed.
-
---
 
 #### External API Authentication for Kubernetes (RECOMMENDED)
 
@@ -192,8 +169,6 @@ In addition to choosing the appropriate authentication system, API access should
 
 For more information, consult Kubernetes authentication reference documentation at <https://kubernetes.io/docs/reference/access-authn-authz/authentication>.
 
---
-
 #### Options for Kubernetes Built-In API Authentication (NOT RECOMMENDED)
 
 Kubernetes provides a number of internal mechanisms for API server authentication but these are usually only suitable for non-production or small clusters. We will briefly discuss each internal mechanism and explain why you should not use them.
@@ -203,8 +178,6 @@ Kubernetes provides a number of internal mechanisms for API server authenticatio
 - [X509 Client Certs](https://kubernetes.io/docs/reference/access-authn-authz/authentication/#x509-client-certs) are available but are unsuitable for production use, since Kubernetes does [not support certificate revocation](https://github.com/kubernetes/kubernetes/issues/18982). As a result, these user credentials cannot be modified or revoked without rotating the root certificate authority key and re-issuing all cluster certificates.
 
 - [Service Accounts Tokens](https://kubernetes.io/docs/reference/access-authn-authz/authentication/#service-account-tokens) are also available for authentication. Their primary intended use is to allow workloads running in the cluster to authenticate to the API server, however they can also be used for user authentication.
-
---
 
 ### Implementing Role-Based Access Control in Kubernetes
 
@@ -220,21 +193,15 @@ kube-apiserver --authorization-mode=Example,RBAC --other-options --more-options
 
 For detailed examples of utilizing RBAC, refer to Kubernetes documentation at <https://kubernetes.io/docs/reference/access-authn-authz/rbac>
 
---
-
 ### Limiting access to the Kubelets
 
 Kubelets expose HTTPS endpoints which grant powerful control over the node and containers. By default Kubelets allow unauthenticated access to this API. Production clusters should enable Kubelet authentication and authorization.
 
 For more information, refer to Kubelet authentication/authorization documentation at <https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/>
 
---
-
-## SECTION 3: Kubernetes Security Best Practices: Build Phase
+## Kubernetes Security Best Practices: Build Phase
 
 During the build phase, you should secure your Kubernetes container images by building secure images and scanning those images for any known vulnerabilities.
-
---
 
 ### What is a container image?
 
@@ -242,19 +209,13 @@ A container image (CI) is an immutable, lightweight, standalone package that con
 
 Your CIs must be built on a approved and secure base image. This base image must be scanned and monitored at regular intervals to ensure that all CIs are based on a secure and authentic image. Implement strong governance policies that determine how images are built and stored in trusted image registries.
 
---
-
 #### Ensure that CIs are up to date
 
 Ensure your images (and any third-party tools you include) are up-to-date and use the latest versions of their components.
 
---
-
 ### Only use authorized images in Your environment
 
 Downloading and running CIs from unknown sources is very dangerous. Make sure that only images adhering to the organization’s policy are allowed to run, or else the organization is open to risk of running vulnerable or even malicious containers.
-
---
 
 ### Use A CI Pipeline To Control and Identify Vulnerabilities
 
@@ -266,15 +227,11 @@ Many source code repositories provide scanning capabilities (e.g. [Github](https
 
 Projects are developing image authorization plugins for Kubernetes that prevent unauthorized images from shipping. For more information, refer to the PR <https://github.com/kubernetes/kubernetes/pull/27129>.
 
---
-
 ### Minimize Features in All CIs
 
 As a best practice, Google and other tech giants have strictly limiting the code in their runtime container for years. This approach improves the signal-to-noise of scanners (e.g. CVE) and reduces the burden of establishing provenance to just what you need.
 
 Consider using minimal CIs such as distroless images (see below). If this is not possible, do not include OS package managers or shells in CIs because they may have unknown vulnerabilities. If you absolutely must include any OS packages, remove the package manager at a later step in the generation process.
-
---
 
 #### Use distroless or empty images when possible
 
@@ -284,9 +241,7 @@ An empty image, ideal for statically compiled languages like Go, because the ima
 
 For more information, refer to <https://hub.docker.com/_/scratch>
 
----
-
-## SECTION 4: Kubernetes Security Best Practices: Deploy Phase
+## Kubernetes Security Best Practices: Deploy Phase
 
 Once a Kubernetes infrastructure is in place, you must configure it securely before any workloads are deployed. And as you configure your infrastructure, ensure that you have visibility into what CIs are being deployed and how they are being deployed or else you will not be able to identify and respond to security policy violations. Before deployment, your system should know and be able to tell you:
 
@@ -296,13 +251,9 @@ Once a Kubernetes infrastructure is in place, you must configure it securely bef
 - **What it can access** - including secrets, volumes, and other infrastructure components such as the host or orchestrator API.
 - **Is it compliant?** - whether it complies with your policies and security requirements.
 
---
-
 ### Code that uses namespaces to isolate Kubernetes resources
 
 Namespaces give you the ability to create logical partitions, enforce separation of your resources and limit the scope of user permissions.
-
---
 
 #### Setting the namespace for a request
 
@@ -312,8 +263,6 @@ To set the namespace for a current request, use the --namespace flag. Refer to t
 kubectl run nginx --image=nginx --namespace=<insert-namespace-name-here>
 kubectl get pods --namespace=<insert-namespace-name-here>
 ```
-
---
 
 #### Setting the namespace preference
 
@@ -331,8 +280,6 @@ kubectl config view --minify | grep namespace:
 
 Learn more about namespaces at <https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces>
 
---
-
 ### Use the ImagePolicyWebhook to govern image provenance
 
 We strongly recommend that you use the admission controller ImagePolicyWebhook to prevent unapproved images from being used, reject pods that use unapproved images, and refuse CIs that meet the following criteria:
@@ -343,15 +290,11 @@ We strongly recommend that you use the admission controller ImagePolicyWebhook t
 
 Learn more about webhook at <https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#imagepolicywebhook>
 
---
-
 ### Implement continuous security vulnerability scanning
 
 Since new vulnerabilities are always being discovered, you may not always know if your containers may have recently-disclosed vulnerabilities (CVEs) or outdated packages. To maintain a strong security posture, do regular production scanning of first-party containers (applications you have built and previously scanned) as well as third-party containers (which are sourced from trusted repository and vendors).
 
 Open Source projects such as [Trivy](https://github.com/aquasecurity/trivy), [Grype](https://github.com/anchore/grype), and [Clair](https://github.com/quay/clair) can assist in identifying and prioritizing vulnerabilities.
-
---
 
 ### Apply security context to your pods and containers
 
@@ -394,21 +337,21 @@ spec:
 
 For more information on security context for Pods, refer to the documentation at <https://kubernetes.io/docs/tasks/configure-pod-container/security-context>
 
---
-
 ### Continuously assess the privileges used by containers
 
 We strongly recommend that all your containers should adhere to the principle of least privilege, since your security risk is heavily influenced by the capabilities, role bindings, and privileges given to containers. Each container should only have the minimum privileges and capabilities that allows it to perform its intended function.
 
 #### Utilize Pod Security Standards and the Built-in Pod Security Admission Controller to enforce container privilege levels
 
-Pod Security Standards combined with the Pod Security Admission Controller allow cluster administrators to enforce requirements on a pods `securityContext` fields. Three Pod Security Standard profiles exist:
+[Pod Security Standards](https://kubernetes.io/docs/concepts/security/pod-security-standards/) combined with the [Pod Security Admission](https://kubernetes.io/docs/concepts/security/pod-security-admission/) controller allow cluster administrators to enforce requirements on a pod's `securityContext` and pod specification fields. Three Pod Security Standard profiles exist:
 
-- **Privileged**: Unrestricted, allows for known privilege escalations. Intended for use with system and infrastructure level workloads that require privilege to operate properly. All securityContext settings are permitted
-- **Baseline**: Minimally restrictive policy designed for common containerized workloads while preventing known privilege escalations. Targeted at developers and operators of non-critical applications. The most dangerous securityContext settings, such as securityContext.privileged, hostPID, hostPath, hostIPC, are not permitted.
-- **Restricted**: The most restrictive policy, designed to enforce current Pod hardening practices at the expense of some compatibility. Intended for security critical workloads or untrusted users. Restricted includes all of the enforcements from the baseline policy, in addition to much more restrictive requirements, such as requiring the dropping of all capabilities, enforcing runAsNotRoot, and more.
+- **Privileged**: Unrestricted, allows for known privilege escalations. Intended for use with system and infrastructure level workloads that require privilege to operate properly. All securityContext settings are permitted.
+- **Baseline**: Minimally restrictive policy designed for common containerized workloads while preventing known privilege escalations. It restricts the most dangerous settings, enforcing default (masked) `/proc` mounts, restricting SELinux options, and prohibiting privileged containers (`securityContext.privileged`), `hostPath` volumes, and host networking or process namespaces (`hostNetwork`, `hostPID`, `hostIPC`).
+- **Restricted**: In addition to Baseline restrictions, it requires non-root execution (`runAsNonRoot: true`). For Linux Pods, it also requires disabling privilege escalation (`allowPrivilegeEscalation: false`), a `RuntimeDefault` or `Localhost` seccomp profile, and dropping `ALL` capabilities; only `NET_BIND_SERVICE` may be added back.
 
-Each of the profiles have defined settings baselines that can be found in more detail [here](https://kubernetes.io/docs/concepts/security/pod-security-standards/#profile-details).
+For Pods using [user namespaces](https://kubernetes.io/docs/concepts/workloads/pods/user-namespaces/#integration-with-pod-security-admission-checks), non-root checks are relaxed; Baseline also relaxes its `/proc` masking check.
+
+Each of the profiles has defined settings baselines that can be found in more detail in the [Pod Security Standards profile definitions](https://kubernetes.io/docs/concepts/security/pod-security-standards/#profile-details).
 
 The Pod Security Admission Controller allows you to enforce, audit, or warn upon the violation of a defined policy. `audit` and `warn` modes can be utilized to determine if a particular Pod Security Standard would normally prevent the deployment of a pod when set to `enforce` mode.
 
@@ -425,30 +368,16 @@ metadata:
     pod-security.kubernetes.io/warn: restricted
 ```
 
-Cluster administrators should properly organize and and enforce policy on cluster namespaces, only permitting the privileged policy on namespaces where it is absolutely required, such as for critical cluster services that require access to the underlying host. Namespaces should be set to the lowest Pod Security Policy that can be enforced and supports their risk level.
+Cluster administrators should properly organize and enforce policy on cluster namespaces, only permitting the privileged policy on namespaces where it is absolutely required, such as for critical cluster services that require access to the underlying host. Namespaces should be set to the most restrictive Pod Security Standard profile that can be enforced and supports their risk level.
 
-If more granular policy enforcement is required beyond the three profiles (Privileged, Baseline, Restricted), Third party admission controllers like OPA Gatekeeper or Kyverno, or built-in Validating Admission Policy can be utilized.
+In addition to admission-level profile enforcement, workloads should implement defense-in-depth hardening controls in their pod and container specifications:
 
-#### Use Pod security policies to control the security-related attributes of pods, which includes container privilege levels
-
-> **Warning**  
-> Kubernetes deprecated Pod Security Policies in favor of Pod Security Standards and the Pod Security Admission Controller, and was removed from Kubernetes in v1.25. Consider using Pod Security Standards and the Pod Security Admission Controller instead.
-
-All security policies should include the following conditions:
-
-- Application processes do not run as root.
-- Privilege escalation is not allowed.
-- The root filesystem is read-only.
-- The default (masked) /proc filesystem mount is used.
-- Avoid sharing the host network or process namespace. [NetworkPolicy behavior for `hostNetwork` Pods depends on the network plugin](https://kubernetes.io/docs/concepts/services-networking/network-policies/#networkpolicy-and-hostnetwork-pods); verify enforcement rather than assuming these Pods receive the same isolation as other Pods.
-- Unused and unnecessary Linux capabilities are eliminated.
+- For Linux containers, set [`readOnlyRootFilesystem: true`](https://kubernetes.io/docs/reference/kubernetes-api/core/pod-v1/#SecurityContext) using the [security context guidance](#apply-security-context-to-your-pods-and-containers). [Pod Security Standards do not enforce this setting](https://kubernetes.io/docs/reference/access-authn-authz/psp-to-pod-security-standards/).
 - Use SELinux options for more fine-grained process controls.
-- Give each application its own Kubernetes Service Account.
-- If a container does not need to access the Kubernetes API, do not let it mount the service account credentials.
+- Give each application its own dedicated Kubernetes Service Account.
+- If a Pod does not need Kubernetes API credentials, disable automatic token mounting with [`spec.automountServiceAccountToken: false`](https://kubernetes.io/docs/concepts/security/service-accounts/#assign-to-pod).
 
-For more information on Pod security policies, refer to the documentation at <https://kubernetes.io/docs/concepts/policy/pod-security-policy/>.
-
---
+If more granular policy enforcement is required beyond the three profiles (Privileged, Baseline, Restricted), third-party admission controllers like OPA Gatekeeper or Kyverno, or built-in Validating Admission Policy can be utilized.
 
 ### Providing extra security with a service mesh
 
@@ -578,6 +507,8 @@ It is strongly recommended that developers implement network segmentation, becau
 
 Use the current [`networking.k8s.io/v1` NetworkPolicy API](https://kubernetes.io/docs/concepts/services-networking/network-policies/). Your cluster must use a network plugin that enforces NetworkPolicy; creating the resource alone has no effect without one.
 
+Note that [NetworkPolicy behavior for `hostNetwork` Pods depends on the network plugin](https://kubernetes.io/docs/concepts/services-networking/network-policies/#networkpolicy-and-hostnetwork-pods); verify enforcement rather than assuming these Pods receive the same isolation as other Pods.
+
 This illustrative ingress policy selects `segment=backend` Pods in `tenant-a` and allows TCP port 80 from `segment=frontend` Pods in that same namespace. Policies are additive: another policy can allow additional traffic. This policy does not restrict egress, and traffic from a Pod's own node remains allowed.
 
 ```yaml
@@ -632,9 +563,7 @@ We strongly recommend that you review the secret material present on the contain
 
 Remember that open-source tools such as [Trivy](https://github.com/aquasecurity/trivy) and [Gitleaks](https://github.com/gitleaks/gitleaks) can scan container filesystems for sensitive resources, such as API tokens, passwords, and keys. Such resources would be accessible to any user who had access to the unencrypted container filesystem, whether during build, at rest in a registry or backup, or running.
 
----
-
-## SECTION 5: Kubernetes Security Best Practices: Runtime Phase
+## Kubernetes Security Best Practices: Runtime Phase
 
 When the Kubernetes infrastructure enters the runtime phase, containerized applications are exposed to a slew of new security challenges. You must gain visibility into your running environment so you can detect and respond to threats as they arise.
 
@@ -650,7 +579,7 @@ Detecting anomalies by observing container behavior is generally easier in conta
 
 ### Use Pod Security Admission to prevent risky containers/Pods from being deployed
 
-The previously recommended [Pod Security Policy](https://kubernetes.io/docs/concepts/policy/pod-security-policy/) is deprecated and replaced by [Pod Security Admission](https://kubernetes.io/docs/concepts/security/pod-security-admission/), a new feature that allows you to enforce security policies on pods in a Kubernetes cluster.
+[Pod Security Admission](https://kubernetes.io/docs/concepts/security/pod-security-admission/) allows cluster administrators to enforce [Pod Security Standards](https://kubernetes.io/docs/concepts/security/pod-security-standards/) on pods in a Kubernetes cluster.
 
 It is recommended to use the `baseline` level as a minimum security requirement for all pods to ensure a standard level of security across the cluster. However, clusters should strive to apply the `restricted` level which follows pod hardening best practices.
 
@@ -715,195 +644,57 @@ The shorter the lifetime of a secret or credential, the harder it is for an atta
 
 ### Logging
 
-Kubernetes supplies cluster-based logging, which allows you to log container activity into a central log hub. When a cluster is created, the standard output and standard error output of each container can be ingested using a Fluentd agent running on each node (into either Google Stackdriver Logging or into Elasticsearch) and viewed with Kibana.
+Kubernetes does not provide a native persistent log storage solution. Applications should write to the standard output and standard error streams; the kubelet captures those streams and a cluster-level log-shipping agent (commonly [Fluent Bit](https://fluentbit.io/) or Fluentd) forwards them to a centralized backend. See [Logging Architecture](https://kubernetes.io/docs/concepts/cluster-administration/logging/) in the Kubernetes documentation for the full picture including node and sidecar patterns.
 
 #### Enable audit logging
 
-Kubernetes [audit logging](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/) records API activity according to the configured audit policy for later analysis. Enable audit logging and archive the audit file on a secure server.
+[Kubernetes audit logging](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/) records requests to the kube-apiserver according to an audit policy: who made the request, what was requested, and when. Enable audit logging and ship the audit log to a secure, append-only destination outside the cluster so that an attacker who gains cluster access cannot tamper with the audit trail.
 
-Ensure logs that are monitoring for anomalous or unwanted API calls, especially any authorization failures (these log entries will have a status message “Forbidden”). Authorization failures could mean that an attacker is trying to abuse stolen credentials.
-
-Managed Kubernetes providers, including GKE, provide access to this data in their cloud console and may allow you to set up alerts on authorization failures.
-
-##### Audit logs
-
-Audit logs can be useful for compliance as they should help you answer the questions of what happened, who did what and when. Kubernetes provides flexible auditing of kube-apiserver requests based on policies. These help you track all activities in chronological order.
-
-Here is an illustrative [`audit.k8s.io/v1` audit event](https://kubernetes.io/docs/reference/config-api/apiserver-audit.v1/#audit-k8s-io-v1-Event):
-
-```json
-{
-  "kind":"Event",
-  "apiVersion":"audit.k8s.io/v1",
-  "level":"Metadata",
-  "auditID":"23bc44ds-2452-242g-fsf2-4242fe3ggfes",
-  "stage":"RequestReceived",
-  "requestURI":"/api/v1/namespaces/default/persistentvolumeclaims",
-  "verb":"list",
-  "user": {
-    "username":"user@example.org",
-    "groups":[ "system:authenticated" ]
-  },
-  "sourceIPs":[ "172.12.56.1" ],
-  "objectRef": {
-    "resource":"persistentvolumeclaims",
-    "namespace":"default",
-    "apiVersion":"v1"
-  },
-  "requestReceivedTimestamp":"2019-08-22T12:00:00Z",
-  "stageTimestamp":"2019-08-22T12:00:00Z"
-}
-```
+Monitor audit logs for authorization failures (`responseStatus.code` 403, reason `Forbidden`). A spike in authorization failures may indicate an attacker testing stolen or overly broad credentials.
 
 #### Define Audit Policies
 
-Audit policy sets rules which define what events should be recorded and what data is stored when an event includes. The audit policy object structure is defined in the audit.k8s.io API group. When an event is processed, it is compared against the list of rules in order. The first matching rule sets the "audit level" of the event.
+Pass an audit policy file to kube-apiserver with the `--audit-policy-file` flag. If the flag is omitted, no events are logged. Policies are evaluated top-down; the first matching rule sets the audit level for that event.
 
-The known audit levels are:
+The four audit levels, taken directly from the [audit documentation](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/), are:
 
-- None - don't log events that match this rule
-- Metadata - log request metadata (requesting user, timestamp, resource, verb, etc.) but not request or response body
-- Request - log event metadata and request body but not response body. This does not apply for non-resource requests
-- RequestResponse - log event metadata, request and response bodies. This does not apply for non-resource requests
+- **None** - do not log events that match this rule
+- **Metadata** - log events with metadata (requesting user, timestamp, resource, verb, etc.) but not request or response body
+- **Request** - log events with request metadata and body but not response body; this does not apply for non-resource requests
+- **RequestResponse** - log events with request metadata, request body and response body; this does not apply for non-resource requests
 
-You can pass a file with the policy to kube-apiserver using the --audit-policy-file flag. If the flag is omitted, no events are logged. Note that the rules field must be provided in the audit policy file. A policy with no (0) rules is treated as illegal.
-
-#### Understanding Logging
-
-One main challenge with logging Kubernetes is understanding what logs are generated and how to use them. Let’s start by examining the overall picture of Kubernetes' logging architecture.
-
-##### Container logging
-
-The first layer of logs that can be collected from a Kubernetes cluster are those being generated by your containerized applications. The easiest method for logging containers is to write to the standard output (stdout) and standard error (stderr) streams.
-
-Manifest is as follows.
-
-```yaml
-apiVersion: v1
-kind: Pod
-metadata:
-  name: example
-spec:
-  containers:
-    - name: example
-      image: busybox
-      args: [/bin/sh, -c, 'while true; do echo $(date); sleep 1; done']
-```
-
-To apply the manifest, run:
-
-```bash
-kubectl apply -f example.yaml
-```
-
-To take a look the logs for this container, run:
-
-```bash
-kubectl log <container-name> command.
-```
-
-For persisting container logs, the common approach is to write logs to a log file and then use a sidecar container. As shown below in the pod configuration above, a sidecar container will run in the same pod along with the application container, mounting the same volume and processing the logs separately.
-
-An example of a Pod Manifest is seen below:
-
-```yaml
-apiVersion: v1
-kind: Pod
-metadata:
-  name: example
-spec:
-  containers:
-  - name: example
-    image: busybox
-    args:
-    - /bin/sh
-    - -c
-    - >
-      while true;
-      do
-        echo "$(date)\n" >> /var/log/example.log;
-        sleep 1;
-      done
-    volumeMounts:
-    - name: varlog
-      mountPath: /var/log
-  - name: sidecar
-    image: busybox
-    args: [/bin/sh, -c, 'tail -f /var/log/example.log']
-    volumeMounts:
-    - name: varlog
-      mountPath: /var/log
-  volumes:
-  - name: varlog
-    emptyDir: {}
-```
-
-##### Node logging
-
-When a container running on Kubernetes writes its logs to stdout or stderr streams, the container engine streams them to the logging driver set by the Kubernetes configuration.
-
-In most cases, these logs will end up in the /var/log/containers directory on your host. Docker supports multiple logging drivers but unfortunately, driver configuration is not supported via the Kubernetes API.
-
-Once a container is terminated or restarted, kubelet stores logs on the node. To prevent these files from consuming all of the host’s storage, the Kubernetes node implements a log rotation mechanism. When a container is evicted from the node, all containers with corresponding log files are evicted.
-
-Depending on what operating system and additional services you’re running on your host machine, you might need to take a look at additional logs.
-
-For example, systemd logs can be retrieved using the following command:
-
-```bash
-journalctl -u
-```
-
-##### Cluster logging
-
-In the Kubernetes cluster itself, there is a long list of cluster components that can be logged as well as additional data types that can be used (events, audit logs). Together, these different types of data can give you visibility into how Kubernetes is performing as a system.
-
-Some of these components run in a container, and some of them run on the operating system level (in most cases, a systemd service). The systemd services write to journald, and components running in containers write logs to the /var/log directory, unless the container engine has been configured to stream logs differently.
+Log `secrets` and `configmaps` at `Metadata` level only. `Request` and `RequestResponse` record request and response bodies, which would write secret values into the audit log. Because the first matching rule wins, place this rule above any broader `Request` or `RequestResponse` rule, as the [example policy](https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#audit-policy) in the documentation does for `secrets`.
 
 #### Events
 
-Kubernetes events can indicate any Kubernetes resource state changes and errors, such as exceeded resource quota or pending pods, as well as any informational messages.
+[Kubernetes Events](https://kubernetes.io/docs/reference/kubernetes-api/cluster-resources/event-v1/) record state changes and errors across the cluster (exceeded resource quotas, failed image pulls, probe failures, scheduler decisions) and can be queried with `kubectl get events -n <namespace>`. Events expire after one hour by default (controlled by the `--event-ttl` flag on the [kube-apiserver](https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/)) and are not a substitute for audit logging, but they are a useful signal for detecting anomalous workload behavior.
 
-The following command returns all events within a specific namespace:
+## Securing a Managed Kubernetes Service on a Cloud Provider
 
-```bash
-kubectl get events -n <namespace>
+Managed services such as Amazon EKS, Google Kubernetes Engine (GKE), and Azure Kubernetes Service (AKS) run the control plane for you. You still own cluster configuration, workloads, and most node security, and the defaults differ between providers. See [Avoid Gaps in Managed Service Security](Secure_Cloud_Architecture_Cheat_Sheet.md#avoid-gaps-in-managed-service-security) for the shared responsibility model, and keep node pools patched as described in [Securing Kubernetes Hosts](#securing-kubernetes-hosts).
 
-NAMESPACE LAST SEEN TYPE   REASON OBJECT MESSAGE
-kube-system  8m22s  Normal   Scheduled            pod/metrics-server-66dbbb67db-lh865                                       Successfully assigned kube-system/metrics-server-66dbbb67db-lh865 to aks-agentpool-42213468-1
-kube-system     8m14s               Normal    Pulling                   pod/metrics-server-66dbbb67db-lh865                                       Pulling image "aksrepos.azurecr.io/mirror/metrics-server-amd64:v0.2.1"
-kube-system     7m58s               Normal    Pulled                    pod/metrics-server-66dbbb67db-lh865                                       Successfully pulled image "aksrepos.azurecr.io/mirror/metrics-server-amd64:v0.2.1"
-kube-system     7m57s               Normal     Created                   pod/metrics-server-66dbbb67db-lh865                                       Created container metrics-server
-kube-system     7m57s               Normal    Started                   pod/metrics-server-66dbbb67db-lh865                                       Started container metrics-server
-kube-system     8m23s               Normal    SuccessfulCreate          replicaset/metrics-server-66dbbb67db             Created pod: metrics-server-66dbbb67db-lh865
-```
+- **Limit network access to the API server.** Unless you restrict it, the control plane is reachable from the internet on all three providers. Network controls limit who can reach it, but [authentication and RBAC](#controlling-access-to-the-kubernetes-api) still decide what they can do.
+    - **EKS:** the API server endpoint is [public by default](https://docs.aws.amazon.com/eks/latest/userguide/cluster-endpoint.html). Enable the private endpoint, and turn off public access or limit it to trusted public access CIDRs.
+    - **AKS:** the API server gets a [public IP address by default](https://learn.microsoft.com/en-us/azure/aks/api-server-authorized-ip-ranges). Use a private cluster, or allow only authorized IP ranges.
+    - **GKE:** Google recommends the [DNS-based endpoint](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/network-isolation#dns-based_endpoint), which is reachable from the public internet by default and controlled by IAM. Grant access to it only to identities that need it, and add VPC Service Controls for network-based limits. With IP-based endpoints, use [authorized networks](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/network-isolation#how_authorized_networks_work) or expose only the internal endpoint.
+- **Check who can administer the cluster through cloud IAM.**
+    - **EKS:** review IAM access with [access entries](https://docs.aws.amazon.com/eks/latest/userguide/access-entries.html), including the cluster-admin access given to the cluster creator. If the cluster still uses the `aws-auth` ConfigMap, review those mappings too, because custom mappings aren't migrated to access entries automatically.
+    - **AKS:** [disable local accounts](https://learn.microsoft.com/en-us/azure/aks/local-accounts). Otherwise `--admin` credentials stay available as a non-auditable backdoor, even with Microsoft Entra integration. On an existing cluster, also rotate the cluster certificates, because disabling local accounts doesn't revoke certificates that were already issued.
+    - **GKE:** IAM permissions alone are enough to work with cluster resources, even without RBAC permissions ([GKE access control](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/access-control)).
+- **Give each workload its own cloud identity.** Use [EKS Pod Identity](https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html) or [IAM roles for service accounts](https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html) on EKS, [Workload Identity Federation for GKE](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/workload-identity), or [Microsoft Entra Workload ID](https://learn.microsoft.com/en-us/azure/aks/workload-identity-overview) on AKS. Don't give workload permissions to the node identity, because every pod on that node could use them.
+- **Block pod access to the node's metadata endpoint.** A pod that can reach it can use the node's cloud credentials (see [IMDSv2 in AWS](Server_Side_Request_Forgery_Prevention_Cheat_Sheet.md#imdsv2-in-aws)). Pods with `hostNetwork: true` keep metadata access on [EKS](https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html) and [GKE](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/workload-identity#restrictions), and [network policies may not apply to them](https://kubernetes.io/docs/concepts/services-networking/network-policies/#networkpolicy-and-hostnetwork-pods), so disallow host networking for untrusted workloads with the [Baseline profile](#utilize-pod-security-standards-and-the-built-in-pod-security-admission-controller-to-enforce-container-privilege-levels).
+    - **EKS:** require IMDSv2 only with a hop count of 1, as the [EKS best practices guide](https://docs.aws.amazon.com/eks/latest/best-practices/identity-and-access-management.html) recommends. This breaks pods and add-ons that still read IMDS, because their token requests time out. AWS recommends a hop limit of 2 where an application needs IMDS, which lets pods on those nodes reach it again. Don't disable instance metadata, because node components rely on it.
+    - **AKS:** all pods can reach IMDS [by default](https://learn.microsoft.com/en-us/azure/aks/imds-restriction). Add a network policy in every user namespace that blocks pod egress to `169.254.169.254`, as the [AKS cluster security best practices](https://learn.microsoft.com/en-us/azure/aks/operator-best-practices-cluster-security#restrict-access-to-instance-metadata-api) recommend. This needs a [network policy engine](https://kubernetes.io/docs/concepts/services-networking/network-policies/#prerequisites) enabled on the cluster; without one the policy has no effect.
+    - **GKE:** the [GKE metadata server](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/workload-identity#restrictions) stops pods from reaching the Compute Engine metadata server, but only on node pools where it's enabled. Enable it on every node pool.
+- **Turn on control-plane audit logs** and use them as described in [Enable audit logging](#enable-audit-logging).
+    - **EKS:** [control plane logs](https://docs.aws.amazon.com/eks/latest/userguide/control-plane-logs.html) aren't sent to CloudWatch Logs by default. Enable the `audit` log type.
+    - **AKS:** control plane logs are only collected through a [diagnostic setting](https://learn.microsoft.com/en-us/azure/aks/monitor-aks#aks-control-plane-resource-logs). Enable the `kube-audit` category. `kube-audit-admin` costs less, but it excludes get and list events, such as reading a Secret.
+    - **GKE:** for the most part, create, update, and delete requests go to the always-on Admin Activity audit logs, and get and list requests go to [Data Access audit logs](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/audit-policy#gke-audit-policy), which are off by default, so [enable them](https://docs.cloud.google.com/kubernetes-engine/docs/how-to/audit-logging#enabling_audit_logging).
+- **Benchmark the cluster.** [CIS](https://www.cisecurity.org/benchmark/kubernetes) publishes benchmarks for EKS, GKE, and AKS. [kube-bench](https://github.com/aquasecurity/kube-bench) can run them, but on a managed cluster it only checks worker nodes, not the control plane the provider runs ([kube-bench docs](https://github.com/aquasecurity/kube-bench/blob/main/docs/running.md)). For EKS, [hardeneks](https://github.com/aws-samples/hardeneks) checks a cluster against the EKS best practices, and DataDog's [Managed Kubernetes Auditing Toolkit](https://github.com/DataDog/managed-kubernetes-auditing-toolkit) finds common security issues.
 
-The following command will show the latest events for this specific Kubernetes resource:
+## Supply Chain Security
 
-```bash
-kubectl describe pod <pod-name>
-
-Events:
-  Type    Reason     Age   From                               Message
-  ----    ------     ----  ----                               -------
-  Normal  Scheduled  14m   default-scheduler                  Successfully assigned kube-system/coredns-7b54b5b97c-dpll7 to aks-agentpool-42213468-1
-  Normal  Pulled     13m   kubelet, aks-agentpool-42213468-1  Container image "aksrepos.azurecr.io/mirror/coredns:1.3.1" already present on machine
-  Normal  Created    13m   kubelet, aks-agentpool-42213468-1  Created container coredns
-  Normal  Started    13m   kubelet, aks-agentpool-42213468-1  Started container coredns
-```
-
-## SECTION 5: Securing a managed-service Kubernetes on Cloud Service Provider
-
-### AWS
-
-There are few open source tools that can help you on securing your managed-service Kubernetes on AWS [(EKS)](https://aws.amazon.com/eks/)
-
-- [hardeneks](https://github.com/aws-samples/hardeneks)
-- [MKAD](https://github.com/DataDog/managed-kubernetes-auditing-toolkit) (Managed Kubernetes Auditing Toolkit) from DataDog
-
-## SECTION 6: Supply Chain Security
-
-Container supply chain security is critical for preventing attacks that exploit vulnerabilities in the software delivery process. A compromised supply chain can lead to malicious code being deployed into production environments, potentially affecting thousands of containers and applications.
+Container supply chain security is critical for preventing attacks that exploit vulnerabilities in the software delivery process. A compromised supply chain can lead to malicious code being deployed into production environments, potentially affecting thousands of containers and applications. See the [OWASP Software Supply Chain Security Cheat Sheet](https://cheatsheetseries.owasp.org/cheatsheets/Software_Supply_Chain_Security_Cheat_Sheet.html) for broader guidance.
 
 Supply chain attacks in Kubernetes environments typically target:
 
@@ -920,12 +711,12 @@ Recent high-profile attacks (SolarWinds, Codecov, ua-parser-js) demonstrate the 
 1. Use trusted base images: Start with minimal, verified base images from reputable sources to reduce vulnerabilities.
 2. Implement image scanning: Regularly scan container images for vulnerabilities using tools like Clair, Trivy, or Aqua Security.
 3. Secure CI/CD pipelines: Ensure that build processes are secure, with proper access controls and monitoring.
-4. Sign and verify images: Use image signing tools like Notary or Cosign to ensure the integrity of container images.
+4. Sign and verify images: Follow the [code signing guidance](Software_Supply_Chain_Security_Cheat_Sheet.md#enforce-code-signing) and use image signing tools like Notary or Cosign to ensure the integrity of container images.
 5. Use private registries: Store container images in private registries with access controls to prevent unauthorized access.
 6. Monitor for vulnerabilities: Continuously monitor for new vulnerabilities in dependencies and base images.
 7. Implement runtime security: Use tools to monitor container behavior at runtime and detect anomalies.
 
-## SECTION 7: Final Thoughts
+## Final Thoughts
 
 ### Embed security into the container lifecycle as early as possible
 
@@ -933,15 +724,13 @@ You must integrate security earlier into the container lifecycle and ensure alig
 
 ### Use Kubernetes-native security controls to reduce operational risk
 
-Leverage the native controls built into Kubernetes whenever available in order to enforce security policies so that your security controls don’t collide with the orchestrator. Instead of using a third-party proxy or shim to enforce network segmentation, you could use Kubernetes network policies to ensure secure network communication.
+Leverage the native controls built into Kubernetes whenever available in order to enforce security policies so that your security controls don’t collide with the orchestrator. Instead of using a third-party proxy or shim to enforce network segmentation, you can use [Kubernetes network policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/) to control permitted Layer 3/4 ingress and egress traffic. Note that NetworkPolicies require a network plugin that implements and enforces NetworkPolicy, and they do not provide encryption or authentication.
 
 ### Leverage the context that Kubernetes provides to prioritize remediation efforts
 
 Note that manually triaging security incidents and policy violations is time consuming in sprawling Kubernetes environments.
 
 For example, a deployment containing a vulnerability with severity score of 7 or greater should be moved up in remediation priority if that deployment contains privileged containers and is open to the Internet but moved down if it’s in a test environment and supporting a non-critical app.
-
----
 
 ![Kubernetes Architecture](../assets/Kubernetes_Architecture.png)
 

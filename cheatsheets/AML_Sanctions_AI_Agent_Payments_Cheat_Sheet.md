@@ -29,7 +29,7 @@ Before an agent is permitted to access sanctions screening services or initiate 
 
 ### Do
 
-- Require agents to present a cryptographic identity credential (e.g. signed passport, ECDSA key pair, or verifiable credential) before accessing screening endpoints.
+- Require a cryptographic identity credential, such as a signed passport or verifiable credential, before granting access to screening endpoints. For a signing key pair, verify proof of possession of the private key using the public key bound to the agent.
 - Bind the agent's identity to the screening request so the audit trail proves which specific agent performed the check.
 - Verify the agent's trust level before granting access. Not all agents should have the same level of access to sanctions data. Use graduated trust levels (e.g. L0 to L4) with increasing access rights.
 - Record the agent's public key fingerprint or passport ID in every screening request log entry.
@@ -108,6 +108,7 @@ Treat an incomplete or unavailable screening result as unresolved, never as clea
 - Log all screening failures with the same level of detail as successful screens, including the reason for failure.
 - Alert compliance teams when screening failure rates exceed a threshold, as this may indicate a denial-of-service attack designed to force fail-open behavior.
 - Implement circuit breakers that halt agent-initiated payments entirely if the screening service is unavailable for an extended period.
+- When an agent-initiated payment requires human approval, [have the approver identify and acknowledge significant transaction data](Transaction_Authorization_Cheat_Sheet.md#11-transaction-authorization-method-has-to-allow-a-user-to-identify-and-acknowledge-significant-transaction-data) before execution.
 
 ### Don't
 
@@ -153,7 +154,7 @@ Institutions must decide whether to run their own screening engine or use a host
 
 ### Do
 
-- Encrypt all screening requests in transit (TLS 1.2 minimum) regardless of architecture.
+- Encrypt all screening requests in transit (TLS 1.2 minimum) regardless of architecture. Prefer [TLS 1.3 with `X25519MLKEM768`](Transport_Layer_Security_Cheat_Sheet.md#set-the-appropriate-diffie-hellman-groups).
 - If the threat model requires verification across untrusted intermediaries, use a reviewed message-signing profile supported by both endpoints; define trusted keys, signed fields, replay handling, and verification failures.
 - Verify the screening provider's response signatures when the agreed profile requires them.
 

@@ -37,6 +37,8 @@ Non-public REST services must perform access control at each API endpoint. Web s
 - in order to minimize latency and reduce coupling between services, the access control decision should be taken locally by REST endpoints
 - user authentication should be centralised in a Identity Provider (IdP), which issues access tokens
 
+For guidance on preventing insecure direct object references (IDOR), see the [Insecure Direct Object Reference Prevention Cheat Sheet](Insecure_Direct_Object_Reference_Prevention_Cheat_Sheet.md).
+
 ## JWT
 
 There seems to be a convergence towards using [JSON Web Tokens](https://tools.ietf.org/html/rfc7519) (JWT) as the format for security tokens. JWTs are JSON data structures containing a set of claims that can be used for access control decisions. A cryptographic signature or message authentication code (MAC) can be used to protect the integrity of the JWT.
@@ -253,6 +255,8 @@ Here is a non-exhaustive selection of security related REST API **status codes**
 | 500         | Internal Server Error  | An unexpected condition prevented the server from fulfilling the request. Be aware that the response should not reveal internal  information that helps an attacker, e.g. detailed error messages or  stack traces. |
 | 501         | Not Implemented        | The REST service does not implement the requested operation yet.                                                                                                                                                      |
 | 503         | Service Unavailable    |  The REST service is temporarily unable to process the request. Used to inform the client it should retry at a later time.                                                                                         |
+
+Do not return `200` with an empty body when an API key is missing or invalid: a client cannot tell "no data" from "not authenticated". Return `401` for a missing or invalid key, and `403` for a valid key that lacks access to the resource.
 
 Additional information about HTTP return code usage in REST API can be found [here](https://www.restapitutorial.com/httpstatuscodes.html) and [here](https://restfulapi.net/http-status-codes).
 

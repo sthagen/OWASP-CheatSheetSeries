@@ -41,12 +41,14 @@ The LLM sees all tool descriptions from all connected servers in its context —
 - Use scoped, per-server credentials — never share tokens across servers.
 - Request narrow OAuth scopes (e.g., `mail.readonly` instead of `mail.modify` or `mail.full_access`).
 - Prefer ephemeral, short-lived tokens over long-lived PATs.
+- Enforce read-only access at the data source, with a read-only database role or API token, instead of filtering the queries or requests the model sends. In [CVE-2026-61788](https://github.com/advisories/GHSA-mwwr-p57h-56pf), a read-only mode that relied on inspecting each query let writes through.
+- After enabling a read-only mode, verify that it actually took effect, for example by confirming that write operations are rejected. In the same advisory, the read-only setting's enforcement at the database never ran.
 
 ### 2. Tool Description & Schema Integrity
 
 - Inspect all tool descriptions, parameter names, types, and return schemas before approval.
 - Treat the *entire* tool schema as a potential injection surface — not just the `description` field.
-- Pin reviewed tool definitions using cryptographic hashes and require review when they change. This detects metadata changes, not changes to server code or behavior behind an unchanged definition; [tool annotations are hints, not enforcement](https://blog.modelcontextprotocol.io/posts/2026-03-16-tool-annotations/#what-annotations-cant-do).
+- Pin reviewed tool definitions using cryptographic hashes and require review when they change. Hash the complete [tool definition](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#tool) (including `inputSchema`, `outputSchema`, and `annotations`), not only the description; a flipped `readOnlyHint` or `destructiveHint` can change client approval behavior without any visible description change. This detects metadata changes, not changes to server code or behavior behind an unchanged definition; [tool annotations are hints, not enforcement](https://blog.modelcontextprotocol.io/posts/2026-03-16-tool-annotations/#what-annotations-cant-do).
 - Use tools like `mcp-scan` to automatically detect poisoned descriptions and cross-server shadowing.
 - Use strict JSON Schema for tool parameters: set `additionalProperties: false` and use `pattern` (or similar) on string fields so only declared parameters and valid formats are accepted.
 
@@ -64,6 +66,11 @@ The LLM sees all tool descriptions from all connected servers in its context —
 - Display full tool call parameters to the user — not just a summary name.
 - Never auto-approve tool calls, especially in multi-server setups.
 - Ensure the confirmation UI cannot be bypassed by LLM-crafted responses.
+- Do not assume that an available MCP tool has the user's consent or approval for a particular invocation. The MCP specification states that [hosts must obtain explicit user consent before invoking any tool](https://modelcontextprotocol.io/specification/2026-07-28#key-principles) and that a human should be [able to deny tool invocations](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#user-interaction-model).
+- Assess whether tool operations require additional authorization based on their possible effects, including sensitive reads, writes, data disclosure, and irreversible actions; a tool's read/write label alone may not establish the risk, and clients must treat [tool annotations as untrusted unless they come from trusted servers](https://modelcontextprotocol.io/specification/2026-07-28/server/tools#tool).
+- Choose controls according to that risk, such as explicit user confirmation, narrowly scoped authorization, or policy checks enforced at execution time. For binding approvals to specific actions and arguments and preventing their reuse, follow the [AI Agent Security Cheat Sheet](AI_Agent_Security_Cheat_Sheet.md#tool-authorization-middleware).
+- When the client pays for a tool call itself, the server can set the price, payment asset, network, and recipient outside the tool call arguments. In the [x402 MCP transport](https://github.com/x402-foundation/x402/blob/main/specs/transports-v2/mcp.md), for example, the server returns its payment requirements in a tool result, and the client sends the payment in `_meta` when it retries the call. Treat these terms as untrusted input from the server asking to be paid: show them to the user, bind them into the approval along with the arguments, and do not pay terms that differ from what was approved.
+- Enforce spending limits in the component that makes payments, outside the model's context, and set one for every paid integration, as [OWASP API4:2023](https://owasp.org/API-Security/editions/2023/en/0xa4-unrestricted-resource-consumption/) recommends. A per-payment limit does not limit the total, so also cap total spending per time period across all servers. Count payments that are authorized but not yet settled at their maximum: in schemes such as [x402 `upto`](https://github.com/x402-foundation/x402/blob/main/specs/schemes/upto/scheme_upto_evm.md), the server decides the final amount. Reserve that maximum against the cap in one atomic step before authorizing the payment, so that parallel calls cannot both pass the check on the same remaining budget; see [Prevent Race Conditions on Sensitive Operations](Business_Logic_Security_Cheat_Sheet.md#prevent-race-conditions-on-sensitive-operations). For the agent's own token and compute costs, apply the cost limits in the [AI Agent Security Cheat Sheet](AI_Agent_Security_Cheat_Sheet.md#dos-and-donts).
 
 ### 5. Input and Output Validation
 
@@ -105,7 +112,7 @@ If the threat model calls for integrity after TLS termination, choose a reviewed
 
 - Only install MCP servers from trusted, verified sources.
 - Review server source code and tool definitions before installation.
-- Verify package integrity with checksums or code signing.
+- Verify package integrity with checksums or [code signing](Software_Supply_Chain_Security_Cheat_Sheet.md#enforce-code-signing).
 - Scan MCP server dependencies for known vulnerabilities.
 - Monitor for changes to tool descriptions post-installation (rug pull detection).
 - Carefully verify package names before installation — typosquatting (e.g., mcp-server-filesystem vs mcp-server-filesytem) is a common attack vector.
@@ -144,6 +151,7 @@ If the threat model calls for integrity after TLS termination, choose a reviewed
 - Inspect and pin all tool descriptions and schemas.
 - Sandbox local MCP servers in containers or restricted environments.
 - Require human approval for sensitive or destructive tool calls.
+- Apply risk-appropriate authorization to sensitive tool calls and enforce its scope at execution time.
 - Validate all inputs and outputs at the MCP server layer.
 - Use `mcp-scan` or equivalent tooling to detect poisoned tools.
 - Log and monitor all tool invocations centrally.

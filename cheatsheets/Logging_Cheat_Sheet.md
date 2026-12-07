@@ -192,6 +192,8 @@ The following should usually not be recorded directly in the logs, but instead s
 - Access tokens
 - Sensitive personal data and some forms of personally identifiable information (PII) e.g. health, government identifiers, vulnerable people
 - Authentication passwords
+- [URL userinfo (username and password) and sensitive query parameter values](https://opentelemetry.io/docs/specs/semconv/url/#sensitive-information). Strip userinfo and redact sensitive query values before browser telemetry libraries export network spans or logs
+- Sensitive form fields, including framework-controlled `input` and `textarea` elements. [Mask their values or exclude the fields](https://rrweb.com/docs/guide#privacy) when recording session replays
 - Database connection strings
 - Encryption keys and other primary secrets
 - Bank account or payment card holder data
@@ -248,6 +250,7 @@ Logging functionality and systems must be included in code review, application t
 - Ensure the logging is working correctly and as specified
 - Check that events are being classified consistently and the field names, types and lengths are correctly defined to an agreed standard
 - Ensure logging is implemented and enabled during application security, fuzz, penetration, and performance testing
+- During security testing, inspect exported browser telemetry and [session replay payloads](https://petsymposium.org/popets/2020/popets-2020-0070.php) directly rather than relying only on SDK defaults, and verify that test values placed in sensitive URL components and form fields are absent
 - Test the mechanisms are not susceptible to injection attacks
 - Ensure there are no unwanted side-effects when logging occurs
 - Check the effect on the logging mechanisms when external network connectivity is lost (if this is usually required)
@@ -339,6 +342,40 @@ Legal, regulatory and contractual obligations may impact on these periods.
 ## Attacks on Logs
 
 Because of their usefulness as a defense, logs may be a target of attacks. See also OWASP [Log Injection](https://owasp.org/www-community/attacks/Log_Injection) and [CWE-117](https://cwe.mitre.org/data/definitions/117.html).
+
+### Log Injection
+
+[Log Injection](https://owasp.org/www-community/attacks/Log_Injection) occurs when an application includes untrusted data in an application log message (e.g., an attacker can cause an additional log entry that looks like it came from a completely different user, if they can inject CRLF characters in the untrusted data). More information about this attack is available on the OWASP [Log Injection](https://owasp.org/www-community/attacks/Log_Injection) page.
+
+To prevent an attacker from writing malicious content into the application log, apply defenses such as:
+
+- Do not use unstructured text log formats. In many logging frameworks, unstructured text log formats are susceptible to log entry injection through Carriage Return (CR) or Line Feed (LF) characters (see [CWE-93](https://cwe.mitre.org/data/definitions/93.html)). [Some logging frameworks](https://logging.apache.org/security/faq.html#crlf-injection) do not consider log injections through CRLF in unstructured logs to be a vulnerability (which means that this will not be fixed).
+- Instead, use structured log formats, such as JSON.
+- Limit the size of the user input value used to create the log message.
+
+#### Log Injection in Java
+
+In Java, [do not use string concatenation](https://logging.apache.org/log4j/2.x/manual/api.html#best-practice-concat) to build log messages:
+
+~~~java
+// BAD: placeholders in `username` can change which values fill the template.
+logger.warn("Failure for user " + username + " and role {}.", role, ex);
+
+// OK
+logger.warn("Failure for user {} and role {}.", username, role, ex);
+~~~
+
+Keep message templates constant with Log4j and SLF4J, including when using Logback. Parameterized logging alone does not prevent CR/LF log injection; use a structured encoder that escapes values correctly.
+
+In Log4j, the [`maxStringLength`](https://logging.apache.org/log4j/2.x/manual/json-template-layout.html#plugin-attr-maxStringLength) parameter of `JsonTemplateLayout` truncates each string value before appending a suffix; it does not cap encoded bytes or total event size:
+
+~~~xml
+<JsonTemplateLayout maxStringLength="500" />
+~~~
+
+References:
+
+- [Log4j API Best Practices](https://logging.apache.org/log4j/2.x/manual/api.html#best-practice).
 
 ### Confidentiality
 
